@@ -4,23 +4,52 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.tv.material3.Text
 import tv.amiro.app.data.AppRepository
 import tv.amiro.app.ui.home.HomeActions
 import tv.amiro.app.ui.home.HomeScreen
+import tv.amiro.app.ui.pin.PinEntryScreen
+import tv.amiro.app.ui.pin.PinSetScreen
+import tv.amiro.app.ui.settings.SettingsActions
+import tv.amiro.app.ui.settings.SettingsScreen
+import tv.amiro.app.ui.site.EditSiteScreen
 import tv.amiro.app.ui.theme.AmiroColors
 import tv.amiro.app.ui.theme.AmiroTheme
+import tv.amiro.core.library.newSiteId
+import tv.amiro.core.library.upsertSite
+
+/** Hooks the root needs from the platform (browser, filters, updates). Defaults make the UI testable alone. */
+class RootServices(
+    val browser: @Composable (Screen.Browser) -> Unit = {},
+    val refreshFilters: () -> Unit = {},
+    val checkForUpdates: () -> Unit = {},
+    val settingsStatus: () -> String? = { null },
+)
 
 @Composable
-fun AmiroRoot(repository: AppRepository, navigator: Navigator, onExit: () -> Unit) {
+fun AmiroRoot(
+    repository: AppRepository,
+    navigator: Navigator,
+    onExit: () -> Unit,
+    versionName: String,
+    services: RootServices = RootServices(),
+) {
     val state by repository.state.collectAsState()
     val screen by navigator.current.collectAsState()
     val homeFocus = remember { mutableStateOf<String?>(null) }
+    var pinRequest by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var settingPin by remember { mutableStateOf(false) }
+
+    val guard: (() -> Unit) -> Unit = { action ->
+        if (repository.state.value.settings.pinHash == null) action() else pinRequest = action
+    }
+
     AmiroTheme {
         Box(Modifier.fillMaxSize().background(AmiroColors.Background)) {
             when (val s = screen) {
@@ -35,9 +64,43 @@ fun AmiroRoot(repository: AppRepository, navigator: Navigator, onExit: () -> Uni
                         openSettings = { navigator.go(Screen.Settings) },
                         update = repository::update,
                         exit = onExit,
+                        guard = guard,
                     ),
                 )
-                else -> Text("Coming soon: $s")
+                is Screen.EditSite -> EditSiteScreen(
+                    site = s.siteId?.let { id -> state.sites.firstOrNull { it.id == id } },
+                    newId = state.newSiteId(),
+                    defaultBlockLevel = state.settings.defaultBlockLevel,
+                    onSave = { site -> repository.update { it.upsertSite(site) }; navigator.back() },
+                    onCancel = { navigator.back() },
+                )
+                Screen.Settings -> SettingsScreen(
+                    state = state,
+                    versionName = versionName,
+                    statusMessage = services.settingsStatus(),
+                    actions = SettingsActions(
+                        update = repository::update,
+                        refreshFilters = services.refreshFilters,
+                        checkForUpdates = services.checkForUpdates,
+                        setPin = { settingPin = true },
+                        back = { navigator.back() },
+                    ),
+                )
+                is Screen.Browser -> services.browser(s)
+                is Screen.PinGate -> LaunchedEffect(s) { guard { navigator.replace(s.next) } }
+            }
+            pinRequest?.let { action ->
+                PinEntryScreen(
+                    pinHash = state.settings.pinHash,
+                    onSuccess = { pinRequest = null; action() },
+                    onCancel = { pinRequest = null },
+                )
+            }
+            if (settingPin) {
+                PinSetScreen(
+                    onSet = { hash -> repository.update { it.copy(settings = it.settings.copy(pinHash = hash)) }; settingPin = false },
+                    onCancel = { settingPin = false },
+                )
             }
         }
     }

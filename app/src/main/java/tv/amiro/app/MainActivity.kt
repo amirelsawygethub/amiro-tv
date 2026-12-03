@@ -12,6 +12,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as AmiroApp
-        setContent { AmiroRoot(app.repository, navigator, onExit = { finish() }) }
+        setContent { AmiroRoot(app.repository, navigator, onExit = { finish() }, versionName = BuildConfig.VERSION_NAME) }
     }
 }
