@@ -32,8 +32,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -50,6 +57,7 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import tv.amiro.app.ui.theme.AmiroColors
 import tv.amiro.core.browser.BackAction
+import tv.amiro.core.browser.clampCursor
 import tv.amiro.core.browser.decideBack
 import tv.amiro.core.library.isInMyList
 import tv.amiro.core.library.recordWatch
@@ -90,6 +98,8 @@ fun BrowserScreen(
     var customView by remember { mutableStateOf<Pair<View, WebChromeClient.CustomViewCallback>?>(null) }
     var topBar by remember { mutableStateOf(false) }
     var lastMenuUp by remember { mutableStateOf(0L) }
+    // A long press on OK opened the top bar; its key-up must not also click.
+    var swallowCenterUp by remember { mutableStateOf(false) }
     var fullscreenSince by remember { mutableStateOf(0L) }
     var fullscreenAccumulated by remember { mutableStateOf(0L) }
     val cursorX = remember { mutableFloatStateOf(-1f) }
@@ -142,6 +152,15 @@ fun BrowserScreen(
         }
     }
 
+    // A crashed renderer takes its fullscreen video view with it; never leave the user on a black screen.
+    LaunchedEffect(generation) {
+        if (generation > 0) {
+            customView?.second?.let { cb -> runCatching { cb.onCustomViewHidden() } }
+            customView = null
+            topBar = false
+        }
+    }
+
     LaunchedEffect(toast) { if (toast != null) { delay(5000); session.clearToast() } }
 
     // Functions, not values: the remote-key handler is created once and must always see the live state.
@@ -160,8 +179,10 @@ fun BrowserScreen(
         }
         when (decideBack(isFullscreen(), overlayShown(), wv?.canGoBack() == true)) {
             BackAction.EXIT_FULLSCREEN -> {
-                customView?.second?.onCustomViewHidden()
-                wv?.js("window.__amiro && __amiro.exitFull()")
+                customView?.let { (_, cb) -> runCatching { cb.onCustomViewHidden() }; events.onHideFullscreen() }
+                session.setPseudoFullscreen(false)
+                if (wv != null && !wv.rendererGone) wv.js("window.__amiro && __amiro.exitFull()")
+                focusPage()
             }
             BackAction.HIDE_OVERLAY -> { topBar = false; focusPage() }
             BackAction.GO_BACK -> wv?.goBack()
@@ -173,6 +194,7 @@ fun BrowserScreen(
         val wv = webView ?: return
         val w = wv.width.toFloat()
         val h = wv.height.toFloat()
+        if (w <= 0f || h <= 0f) return // not laid out yet
         if (cursorX.floatValue < 0) { cursorX.floatValue = w / 2; cursorY.floatValue = h / 2 }
         val nx = cursorX.floatValue + dx
         val ny = cursorY.floatValue + dy
@@ -181,8 +203,9 @@ fun BrowserScreen(
         if (ny > h - edge) wv.js("window.scrollBy(0,240)")
         if (nx < edge) wv.js("window.scrollBy(-240,0)")
         if (nx > w - edge) wv.js("window.scrollBy(240,0)")
-        cursorX.floatValue = nx.coerceIn(0f, w - 1)
-        cursorY.floatValue = ny.coerceIn(0f, h - 1)
+        val (cx, cy) = clampCursor(nx, ny, w, h) ?: return
+        cursorX.floatValue = cx
+        cursorY.floatValue = cy
     }
 
     val interceptor = remember {
@@ -193,6 +216,7 @@ fun BrowserScreen(
             when (e.keyCode) {
                 KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> { if (up) handleBack(); true }
                 KeyEvent.KEYCODE_MENU -> {
+                    if (error != null) return@Interceptor true // nothing to show over the error panel
                     if (up) {
                         val now = System.currentTimeMillis()
                         if (now - lastMenuUp < MENU_DOUBLE_PRESS_MS) { topBar = !topBar; session.toggleNavMode() } else topBar = !topBar
@@ -208,7 +232,16 @@ fun BrowserScreen(
                 KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down) wv.js("window.__amiro && __amiro.seek(-$SEEK_SECONDS)"); true }
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    val isCenter = e.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || e.keyCode == KeyEvent.KEYCODE_ENTER || e.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                    if (isCenter && up && swallowCenterUp) { swallowCenterUp = false; return@Interceptor true }
                     if (overlayShown()) return@Interceptor false // Compose buttons have focus
+                    // Google TV remotes have no Menu key: holding OK opens the top bar instead.
+                    if (isCenter && down && e.repeatCount == 1 && !isFullscreen()) {
+                        swallowCenterUp = true
+                        topBar = true
+                        return@Interceptor true
+                    }
+                    if (isCenter && down && e.repeatCount > 1) return@Interceptor true
                     if (isFullscreen()) {
                         if (down) when (e.keyCode) {
                             KeyEvent.KEYCODE_DPAD_LEFT -> wv.js("window.__amiro && __amiro.seek(-$SEEK_SECONDS)")
@@ -218,9 +251,17 @@ fun BrowserScreen(
                         }
                         return@Interceptor true
                     }
-                    val isCenter = e.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || e.keyCode == KeyEvent.KEYCODE_ENTER || e.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
                     if (session.navMode.value == NavMode.POINTER) {
-                        if (isCenter) { if (up) wv.tapAt(cursorX.floatValue.coerceAtLeast(0f), cursorY.floatValue.coerceAtLeast(0f)) }
+                        if (isCenter) {
+                            if (up && cursorX.floatValue >= 0) {
+                                val x = cursorX.floatValue
+                                val y = cursorY.floatValue
+                                wv.js("window.__amiro ? __amiro.hrefAt($x,$y) : null") { r ->
+                                    session.onUserTap(parseJsString(r))
+                                    wv.tapAt(x, y)
+                                }
+                            }
+                        }
                         else if (down) {
                             val step = if (e.repeatCount > 2) 72f else 24f
                             when (e.keyCode) {
@@ -235,7 +276,10 @@ fun BrowserScreen(
                     if (isCenter) {
                         if (up) wv.js("window.__amiro ? JSON.stringify(__amiro.clickPoint()) : null") { r ->
                             val p = parsePoint(r)
-                            if (p != null) wv.tapAt(p.first, p.second)
+                            if (p != null) {
+                                session.onUserTap(p.href)
+                                wv.tapAt(p.x, p.y)
+                            }
                         }
                     } else if (down) {
                         val dir = when (e.keyCode) {
@@ -284,8 +328,10 @@ fun BrowserScreen(
                 },
                 onRelease = { wv ->
                     if (webView === wv) webView = null
-                    wv.stopLoading()
-                    wv.loadUrl("about:blank")
+                    if (!wv.rendererGone) {
+                        wv.stopLoading()
+                        wv.loadUrl("about:blank")
+                    }
                     wv.destroy()
                 },
             )
@@ -332,6 +378,7 @@ fun BrowserScreen(
                 navMode = navMode,
                 blockedJumpHost = blockedJump?.let(::hostOf),
                 onHome = onLeave,
+                onClose = { topBar = false; focusPage() },
                 onToggleMyList = {
                     val url = session.currentUrl
                     if (url != null) {
@@ -352,7 +399,7 @@ fun BrowserScreen(
         toast?.let { host ->
             if (!topBar) {
                 Text(
-                    "Blocked a jump to $host  ·  press Menu to allow",
+                    "Blocked a jump to $host  ·  hold OK to allow",
                     color = AmiroColors.TextPrimary,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -370,13 +417,26 @@ fun BrowserScreen(
     }
 }
 
-private fun parsePoint(json: String?): Pair<Float, Float>? {
-    if (json == null || json == "null") return null
-    // evaluateJavascript returns the stringified JSON as a JS string literal.
-    val s = json.trim('"').replace("\\\"", "\"")
-    val x = Regex("\"x\":(-?[0-9.]+)").find(s)?.groupValues?.get(1)?.toFloatOrNull() ?: return null
-    val y = Regex("\"y\":(-?[0-9.]+)").find(s)?.groupValues?.get(1)?.toFloatOrNull() ?: return null
-    return x to y
+internal class ClickPoint(val x: Float, val y: Float, val href: String?)
+
+private val pointJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+/** evaluateJavascript returns JSON.stringify output as a JS string literal, so it is decoded twice. */
+internal fun parsePoint(raw: String?): ClickPoint? {
+    val inner = parseJsString(raw) ?: return null
+    val o = runCatching { pointJson.parseToJsonElement(inner) as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return null
+    fun num(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toFloatOrNull()
+    val x = num("x") ?: return null
+    val y = num("y") ?: return null
+    val href = (o["href"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+    return ClickPoint(x, y, href)
+}
+
+/** Decodes a JS string value returned by evaluateJavascript; null for null/undefined/non-strings. */
+internal fun parseJsString(raw: String?): String? {
+    if (raw == null || raw == "null" || !raw.startsWith("\"")) return null
+    val p = runCatching { pointJson.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonPrimitive }.getOrNull()
+    return p?.takeIf { it.isString }?.content
 }
 
 @Composable
@@ -387,6 +447,7 @@ private fun BrowserTopBar(
     navMode: NavMode,
     blockedJumpHost: String?,
     onHome: () -> Unit,
+    onClose: () -> Unit,
     onToggleMyList: () -> Unit,
     onToggleNav: () -> Unit,
     onReload: () -> Unit,
@@ -394,9 +455,17 @@ private fun BrowserTopBar(
     onAllowAlways: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     Column(
         Modifier
             .fillMaxWidth()
+            // Down past the last row goes back to the page.
+            .onPreviewKeyEvent { k ->
+                if (k.key == Key.DirectionDown && k.type == KeyEventType.KeyDown) {
+                    if (!focusManager.moveFocus(FocusDirection.Down)) onClose()
+                    true
+                } else false
+            }
             .background(AmiroColors.Background.copy(alpha = 0.94f))
             .padding(horizontal = 32.dp, vertical = 16.dp)
             .testTag("browser:topbar"),

@@ -20,4 +20,13 @@ class NavigationPolicyTest {
     @Test fun intentScheme_blocked() = assertEquals(BLOCK_REDIRECT, decideTopLevelNavigation(cno, "https://cno.to/", "intent://scan/#Intent;scheme=zxing;end", isRedirect = false))
     @Test fun marketScheme_blocked() = assertEquals(BLOCK_REDIRECT, decideTopLevelNavigation(cno, "https://cno.to/", "market://details?id=x", isRedirect = false))
     @Test fun noCurrentPage_usesSite() = assertEquals(ALLOW, decideTopLevelNavigation(cno, null, "https://cno.to/x", isRedirect = false))
+
+    @Test fun firstLoadServerRedirect_toNewDomain_allowed() =
+        assertEquals(ALLOW, decideTopLevelNavigation(cno, null, "https://cno-mirror.net/", isRedirect = true))
+    @Test fun firstLoadNonRedirectJump_stillBlocked() =
+        assertEquals(BLOCK_REDIRECT, decideTopLevelNavigation(cno, null, "https://ads.net/", isRedirect = false))
+    @Test fun userChosenLink_toOtherSite_allowed() =
+        assertEquals(ALLOW, decideTopLevelNavigation(cno, "https://cno.to/x", "https://server2.net/e/1", isRedirect = false, userChoseTarget = true))
+    @Test fun userChosenLink_doesNotAllowOtherSchemes() =
+        assertEquals(BLOCK_REDIRECT, decideTopLevelNavigation(cno, "https://cno.to/x", "intent://x#Intent;end", isRedirect = false, userChoseTarget = true))
 }

@@ -20,6 +20,10 @@ internal class CosmeticRule(val selector: String, val includeDomains: List<Strin
 internal sealed interface Parsed {
     class Network(val rule: NetworkRule) : Parsed
     class Cosmetic(val rule: CosmeticRule) : Parsed
+    /** `example.com#@#.sel`: the selector is not hidden on those domains. */
+    class CosmeticException(val selector: String, val domains: List<String>) : Parsed
+    /** `@@||example.com^$generichide`: generic hiding rules are off on that domain. */
+    class GenericHide(val domain: String) : Parsed
 }
 
 internal object FilterParser {
@@ -57,12 +61,34 @@ internal object FilterParser {
     fun parse(raw: String): Parsed? {
         val line = raw.trim()
         if (line.isEmpty() || line.startsWith("!") || line.startsWith("[")) return null
-        if (line.contains("#@#") || line.contains("#?#") || line.contains("#$#") || line.contains("#@?#") ||
+        val exIdx = line.indexOf("#@#")
+        if (exIdx >= 0) return parseCosmeticException(line, exIdx)
+        if (line.startsWith("@@||")) parseGenericHide(line)?.let { return it }
+        if ( line.contains("#?#") || line.contains("#$#") || line.contains("#@?#") ||
             line.contains("#@$#") || line.contains("##+js") || line.contains("##^") || line.contains("#%#")
         ) return null
         val hashIdx = line.indexOf("##")
         if (hashIdx >= 0) return parseCosmetic(line, hashIdx)
         return parseNetwork(line)
+    }
+
+    private fun parseCosmeticException(line: String, idx: Int): Parsed? {
+        val selector = line.substring(idx + 3).trim()
+        if (selector.isEmpty() || line.contains("#@#+js") || selector.startsWith("^")) return null
+        val (inc, _) = splitDomains(line.substring(0, idx), ',')
+        return Parsed.CosmeticException(selector, inc)
+    }
+
+    /** Only the plain form `@@||host^$generichide` (or ghide/elemhide) is supported. */
+    private fun parseGenericHide(line: String): Parsed? {
+        val dollar = line.lastIndexOf('$')
+        if (dollar < 0) return null
+        val opts = line.substring(dollar + 1).lowercase().split(',').map { it.trim() }
+        if (opts.none { it == "generichide" || it == "ghide" || it == "elemhide" || it == "ehide" }) return null
+        if (!opts.all { it in setOf("generichide", "ghide", "elemhide", "ehide", "document", "doc") }) return null
+        val host = line.substring(4, dollar).lowercase().trimEnd('^', '/', '|')
+        if (host.isEmpty() || !host.all { it.isLetterOrDigit() || it == '.' || it == '-' }) return null
+        return Parsed.GenericHide(host)
     }
 
     private fun parseCosmetic(line: String, idx: Int): Parsed? {

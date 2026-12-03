@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -70,6 +72,7 @@ fun PinSetScreen(onSet: (String) -> Unit, onCancel: () -> Unit) {
 }
 
 /** On-screen number pad; calls [onComplete] each time 4 digits have been entered, then clears. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun PinPad(title: String, message: String, onCancel: () -> Unit, onComplete: (String) -> Unit) {
     var digits by remember { mutableStateOf("") }
@@ -79,7 +82,11 @@ private fun PinPad(title: String, message: String, onCancel: () -> Unit, onCompl
         if (next.length == 4) { digits = ""; onComplete(next) } else digits = next
     }
     Box(Modifier.fillMaxSize().background(AmiroColors.Background).onBackKey(onCancel), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(
+            Modifier.focusProperties { exit = { FocusRequester.Cancel } }.focusGroup(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
             Text(title, style = MaterialTheme.typography.headlineMedium, color = AmiroColors.TextPrimary)
             Text(message, style = MaterialTheme.typography.titleMedium, color = AmiroColors.TextSecondary)
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {

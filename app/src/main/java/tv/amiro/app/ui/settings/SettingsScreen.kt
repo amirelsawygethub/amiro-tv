@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
@@ -45,14 +46,43 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsScreen(state: AppState, versionName: String, actions: SettingsActions, statusMessage: String? = null) {
+fun SettingsScreen(
+    state: AppState,
+    versionName: String,
+    actions: SettingsActions,
+    statusMessage: String? = null,
+    /** True while the caller shows something on top (the PIN pad). */
+    overlay: Boolean = false,
+) {
     var confirmClear by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
+    // Focus returns to the button last used whenever a dialog closes or a button swaps out (PIN on/off).
+    var lastFocused by remember { mutableStateOf<String?>(null) }
+    val requesters = remember { mutableMapOf<String, FocusRequester>() }
+    fun req(tag: String) = requesters.getOrPut(tag) { FocusRequester() }
+    fun Modifier.tracked(tag: String) = focusRequester(req(tag)).onFocusChanged { if (it.isFocused) lastFocused = tag }.testTag(tag)
+    val pinOn = state.settings.pinHash != null
+    val blocked = confirmClear || overlay
+    // Captured before focus moves: Compose re-homes focus to the first button when the focused one disappears.
+    var restoreKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(blocked, pinOn) {
+        if (blocked) {
+            if (restoreKey == null) restoreKey = lastFocused
+            return@LaunchedEffect
+        }
+        val key = restoreKey ?: lastFocused ?: return@LaunchedEffect
+        restoreKey = null
+        val target = when (key) {
+            "settings:pin-on", "settings:pin-off", "settings:pin-change" -> if (pinOn) "settings:pin-change" else "settings:pin-on"
+            else -> key
+        }
+        runCatching { req(target).requestFocus() }
+    }
     Box(Modifier.fillMaxSize().background(AmiroColors.Background)) {
         Column(
             Modifier
                 .fillMaxSize()
-                .onBackKey { if (!confirmClear) actions.back() }
+                .onBackKey { if (!blocked) actions.back() }
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 64.dp, vertical = 40.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -75,10 +105,10 @@ fun SettingsScreen(state: AppState, versionName: String, actions: SettingsAction
                 if (updated == 0L) "Using the lists built into this version" else "Last updated " + DateFormat.getDateInstance().format(Date(updated)),
                 color = AmiroColors.TextSecondary,
             )
-            OutlinedButton(onClick = actions.refreshFilters, modifier = Modifier.testTag("settings:filters")) { Text("Update lists now") }
+            OutlinedButton(onClick = actions.refreshFilters, modifier = Modifier.tracked("settings:filters")) { Text("Update lists now") }
 
             SectionLabel("Watch history")
-            OutlinedButton(onClick = { confirmClear = true }, modifier = Modifier.testTag("settings:clear-history")) { Text("Clear Continue Watching") }
+            OutlinedButton(onClick = { confirmClear = true }, modifier = Modifier.tracked("settings:clear-history")) { Text("Clear Continue Watching") }
 
             SectionLabel("PIN lock")
             Text(
@@ -87,19 +117,22 @@ fun SettingsScreen(state: AppState, versionName: String, actions: SettingsAction
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (state.settings.pinHash == null) {
-                    OutlinedButton(onClick = actions.setPin, modifier = Modifier.testTag("settings:pin-on")) { Text("Turn on PIN") }
+                    OutlinedButton(onClick = actions.setPin, modifier = Modifier.tracked("settings:pin-on")) { Text("Turn on PIN") }
                 } else {
-                    OutlinedButton(onClick = actions.setPin, modifier = Modifier.testTag("settings:pin-change")) { Text("Change PIN") }
+                    OutlinedButton(onClick = actions.setPin, modifier = Modifier.tracked("settings:pin-change")) { Text("Change PIN") }
                     OutlinedButton(
-                        onClick = { actions.update { it.copy(settings = it.settings.copy(pinHash = null)) } },
-                        modifier = Modifier.testTag("settings:pin-off"),
+                        onClick = {
+                            restoreKey = "settings:pin-off"
+                            actions.update { it.copy(settings = it.settings.copy(pinHash = null)) }
+                        },
+                        modifier = Modifier.tracked("settings:pin-off"),
                     ) { Text("Turn off PIN") }
                 }
             }
 
             SectionLabel("App")
             Text("Version $versionName", color = AmiroColors.TextSecondary)
-            Button(onClick = actions.checkForUpdates, modifier = Modifier.testTag("settings:update")) { Text("Check for updates") }
+            Button(onClick = actions.checkForUpdates, modifier = Modifier.tracked("settings:update")) { Text("Check for updates") }
         }
         if (confirmClear) {
             TvDialog(

@@ -14,6 +14,9 @@ class FilterEngine private constructor(
     private val genericSelectors: List<String>,
     private val scopedCosmetic: List<CosmeticRule>,
     val networkRuleCount: Int,
+    /** Selector -> domains where that selector must not be hidden. */
+    private val cosmeticExceptions: Map<String, List<String>> = emptyMap(),
+    private val genericHideDomains: List<String> = emptyList(),
 ) {
     private val genericCssCache: String by lazy { toCss(genericSelectors) }
 
@@ -52,12 +55,19 @@ class FilterEngine private constructor(
     /** CSS hiding every ad element known for [pageHost], in rules of at most 500 selectors. */
     fun cosmeticCss(pageHost: String): String {
         val host = pageHost.lowercase()
+        val excepted = cosmeticExceptions.filterValues { ds -> ds.any { it.isEmpty() || domainMatches(host, it) } }.keys
         val scoped = scopedCosmetic.filter { r ->
-            r.excludeDomains.none { domainMatches(host, it) } &&
+            r.selector !in excepted &&
+                r.excludeDomains.none { domainMatches(host, it) } &&
                 (r.includeDomains.isEmpty() || r.includeDomains.any { domainMatches(host, it) })
         }.map { it.selector }
+        val generic = when {
+            genericHideDomains.any { domainMatches(host, it) } -> ""
+            excepted.isEmpty() -> genericCssCache
+            else -> toCss(genericSelectors.filter { it !in excepted })
+        }
         val extra = toCss(scoped)
-        return if (extra.isEmpty()) genericCssCache else if (genericCssCache.isEmpty()) extra else genericCssCache + "\n" + extra
+        return if (extra.isEmpty()) generic else if (generic.isEmpty()) extra else generic + "\n" + extra
     }
 
     private class Ctx(val url: String, val reqHost: String, val pageHost: String?, val third: Boolean, val typeBit: Int)
@@ -83,10 +93,14 @@ class FilterEngine private constructor(
             val generic = ArrayList<String>()
             val scoped = ArrayList<CosmeticRule>()
             val seenGeneric = HashSet<String>()
+            val exceptions = HashMap<String, MutableList<String>>()
+            val genericHide = ArrayList<String>()
             var count = 0
             for (seq in lists) for (line in seq) {
                 when (val p = runCatching { FilterParser.parse(line) }.getOrNull()) {
                     null -> Unit
+                    is Parsed.CosmeticException -> exceptions.getOrPut(p.selector) { ArrayList(1) } += p.domains.ifEmpty { listOf("") }
+                    is Parsed.GenericHide -> genericHide += p.domain
                     is Parsed.Cosmetic -> {
                         val r = p.rule
                         if (r.includeDomains.isEmpty() && r.excludeDomains.isEmpty()) {
@@ -105,7 +119,7 @@ class FilterEngine private constructor(
                     }
                 }
             }
-            return FilterEngine(byHost, byToken, fallback, generic, scoped, count)
+            return FilterEngine(byHost, byToken, fallback, generic, scoped, count, exceptions, genericHide)
         }
 
         private fun isTokenChar(c: Char) = c in 'a'..'z' || c in '0'..'9' || c == '%'

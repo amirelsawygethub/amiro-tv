@@ -21,9 +21,15 @@
     }
     return best;
   }
+  /* Muted autoplay (previews, ads) must not take over the screen; only playback the viewer started or can hear. */
+  function userStarted(v) {
+    var ua = navigator.userActivation;
+    return !v.muted || !!(ua && ua.hasBeenActive);
+  }
   document.addEventListener('play', function (e) {
     if (!(e.target instanceof HTMLMediaElement)) return;
     send({ type: 'started' });
+    if (!userStarted(e.target)) return;
     if (!isTop) { try { window.top.postMessage({ amiro: 'started' }, '*'); } catch (x) {} }
     else pseudoFull(e.target);
   }, true);
@@ -153,11 +159,25 @@
     if (moved) { current = null; }
     return moved;
   }
-  /** Centre of the highlighted element in device pixels, for a real tap from the app. */
+  /* Page zoom (overview mode on desktop layouts) lives in visualViewport; taps are in view pixels. */
+  function zoom() {
+    var vv = window.visualViewport, d = window.devicePixelRatio || 1;
+    return vv ? { s: vv.scale * d, ox: vv.offsetLeft, oy: vv.offsetTop } : { s: d, ox: 0, oy: 0 };
+  }
+  function linkOf(el) {
+    var a = el && el.closest ? el.closest('a[href]') : null;
+    return a && /^https?:/i.test(a.href) ? a.href : null;
+  }
+  /** Centre of the highlighted element in view pixels, for a real tap from the app, plus its link. */
   function clickPoint() {
     if (!current || !document.contains(current)) { var l = candidates(); if (!l.length) return null; highlight(firstInView(l)); }
-    var r = current.getBoundingClientRect(), d = window.devicePixelRatio || 1;
-    return { x: (r.left + r.width / 2) * d, y: (r.top + r.height / 2) * d };
+    var r = current.getBoundingClientRect(), z = zoom();
+    return { x: (r.left + r.width / 2 - z.ox) * z.s, y: (r.top + r.height / 2 - z.oy) * z.s, href: linkOf(current) };
+  }
+  /** The link under a point given in view pixels (pointer mode). */
+  function hrefAt(x, y) {
+    var z = zoom();
+    return linkOf(document.elementFromPoint(x / z.s + z.ox, y / z.s + z.oy));
   }
 
   /* ---------- page details for Continue Watching and site tiles ---------- */
@@ -178,6 +198,7 @@
   window.__amiro = {
     move: move,
     clickPoint: clickPoint,
+    hrefAt: hrefAt,
     togglePlay: togglePlay,
     seek: seek,
     exitFull: exitFull,

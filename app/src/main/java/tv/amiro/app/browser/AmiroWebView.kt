@@ -61,6 +61,11 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
         .build()
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** Set once the renderer has died; a dead WebView must only be destroyed, never loaded again. */
+    @Volatile var rendererGone = false
+        private set
+    private var cssInjectedFor: String? = null
+
     init {
         isFocusable = true
         isFocusableInTouchMode = true
@@ -125,12 +130,30 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
         }
     }
 
-    private fun injectPageHelpers(view: WebView) {
+    /** Page helpers and ad-hiding CSS, once per page (the CSS for a host is built once and cached). */
+    private fun injectPageHelpers(view: WebView, url: String) {
+        if (cssInjectedFor == url) return
+        cssInjectedFor = url
         if (!documentStartSupported) view.evaluateJavascript(pageScript, null)
-        val host = hostOf(view.url ?: return) ?: return
-        val css = cosmeticCssFor(FilterProvider.current(), session.site, host)
-        val js = cosmeticInjectionJs(css)
+        val host = hostOf(url) ?: return
+        val js = cachedCosmeticJs(host)
         if (js.isNotEmpty()) view.evaluateJavascript(js, null)
+    }
+
+    private fun cachedCosmeticJs(host: String): String {
+        val filters = FilterProvider.current()
+        val key = "${System.identityHashCode(filters)}|${session.site.blockLevel}|$host"
+        synchronized(cssCache) { cssCache[key]?.let { return it } }
+        val js = cosmeticInjectionJs(cosmeticCssFor(filters, session.site, host))
+        synchronized(cssCache) { cssCache[key] = js }
+        return js
+    }
+
+    private companion object {
+        val cssCache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 24
+        }
+        const val CATCHER_TIMEOUT_MS = 10_000L
     }
 
     private inner class Client : WebViewClient() {
@@ -146,10 +169,11 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame) return false
-            return session.decideNavigation(request.url.toString(), request.isRedirect) == NavDecision.BLOCK_REDIRECT
+            return session.decideNavigation(request.url.toString(), request.isRedirect, request.hasGesture()) == NavDecision.BLOCK_REDIRECT
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            cssInjectedFor = null
             session.onPageStarted(url)
         }
 
@@ -157,10 +181,10 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
             session.onUrlChanged(url)
         }
 
-        override fun onPageCommitVisible(view: WebView, url: String) = injectPageHelpers(view)
+        override fun onPageCommitVisible(view: WebView, url: String) = injectPageHelpers(view, url)
 
         override fun onPageFinished(view: WebView, url: String) {
-            injectPageHelpers(view)
+            injectPageHelpers(view, url)
             session.onPageFinished()
         }
 
@@ -187,6 +211,7 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            rendererGone = true
             session.onRendererGone()
             return true
         }
@@ -197,14 +222,18 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
             if (!isUserGesture) { session.popupBlocked(); return false }
             // A link the user chose that targets a new window: open it here if it stays on the site.
             val catcher = WebView(view.context)
+            var done = false
+            fun finish() { if (!done) { done = true; catcher.destroy() } }
             catcher.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
                     val url = request.url.toString()
-                    if (session.decideNavigation(url, false) == NavDecision.ALLOW) view.loadUrl(url)
-                    v.post { v.destroy() }
+                    if (session.decideNavigation(url, false, hasGesture = true) == NavDecision.ALLOW) view.loadUrl(url)
+                    v.post { finish() }
                     return true
                 }
             }
+            // A window that never navigates would otherwise leak.
+            view.postDelayed({ finish() }, CATCHER_TIMEOUT_MS)
             (resultMsg.obj as WebView.WebViewTransport).webView = catcher
             resultMsg.sendToTarget()
             return true

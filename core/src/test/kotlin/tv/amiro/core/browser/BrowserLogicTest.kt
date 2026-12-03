@@ -52,4 +52,9 @@ class BrowserLogicTest {
         assertTrue(js.contains("__amiroCss"))
         assertEquals("", cosmeticInjectionJs(""))
     }
+
+    @Test fun clampCursor_nullBeforeLayout() {
+        assertEquals(null, clampCursor(10f, 10f, 0f, 0f))
+        assertEquals(0f to 1079f, clampCursor(-5f, 2000f, 1920f, 1080f))
+    }
 }

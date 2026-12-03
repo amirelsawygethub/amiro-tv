@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -32,6 +33,7 @@ data class DialogOption(val label: String, val danger: Boolean = false, val onSe
  * Full-screen in-window dialog. The first option takes focus; Back (or the "dismiss" callback) closes it.
  * Rendered in the same window so remote focus can never escape to the screen behind.
  */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun TvDialog(title: String, message: String? = null, options: List<DialogOption>, onDismiss: () -> Unit) {
     val first = remember { FocusRequester() }
@@ -47,6 +49,8 @@ fun TvDialog(title: String, message: String? = null, options: List<DialogOption>
                 .width(520.dp)
                 .background(AmiroColors.Surface, RoundedCornerShape(16.dp))
                 .padding(32.dp)
+                // Focus can never leave the dialog for the screen behind it.
+                .focusProperties { exit = { FocusRequester.Cancel } }
                 .focusGroup(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

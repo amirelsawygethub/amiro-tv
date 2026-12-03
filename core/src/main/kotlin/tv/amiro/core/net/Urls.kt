@@ -16,6 +16,8 @@ fun normalizeUserUrl(input: String): UrlResult {
     if (s.isEmpty() || s.any { it.isWhitespace() }) return UrlResult.Invalid(NEED_ADDRESS)
     // Repair "https//x" and "http//x" (colon lost on the TV keyboard).
     Regex("^(https?)//", RegexOption.IGNORE_CASE).find(s)?.let { s = it.groupValues[1] + "://" + s.substring(it.range.last + 1) }
+    // Repair "https:/x" (one slash lost).
+    Regex("^(https?):/(?!/)", RegexOption.IGNORE_CASE).find(s)?.let { s = it.groupValues[1] + "://" + s.substring(it.range.last + 1) }
     val schemeMatch = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*)://").find(s)
     val scheme: String
     val rest: String
@@ -30,12 +32,28 @@ fun normalizeUserUrl(input: String): UrlResult {
     val cut = rest.indexOfFirst { it == '/' || it == '?' || it == '#' }
     val hostPort = (if (cut < 0) rest else rest.substring(0, cut)).lowercase()
     val tail = if (cut < 0) "/" else rest.substring(cut).let { if (it.startsWith("/")) it else "/$it" }
-    val host = hostPort.substringBefore(':')
-    if (!host.contains('.') || host.startsWith('.') || host.endsWith('.') ||
-        !host.all { it.isLetterOrDigit() || it == '.' || it == '-' }
-    ) return UrlResult.Invalid(NEED_ADDRESS)
-    val url = "$scheme://$hostPort$tail"
-    return if (runCatching { URI(url) }.isSuccess) UrlResult.Ok(url) else UrlResult.Invalid(NEED_ADDRESS)
+    val host = hostPort.substringBefore(':').removeSuffix(".")
+    val port = if (hostPort.contains(':')) hostPort.substringAfter(':') else null
+    if (!isValidHost(host)) return UrlResult.Invalid(NEED_ADDRESS)
+    if (port != null && (port.isEmpty() || port.length > 5 || !port.all { it in '0'..'9' } || port.toInt() !in 1..65535)) {
+        return UrlResult.Invalid(NEED_ADDRESS)
+    }
+    val url = "$scheme://$host${port?.let { ":$it" } ?: ""}$tail"
+    // The WebView and every helper rely on java.net.URI seeing a host, so insist on it here.
+    val parsedHost = runCatching { URI(url).host }.getOrNull()
+    return if (parsedHost != null) UrlResult.Ok(url) else UrlResult.Invalid(NEED_ADDRESS)
+}
+
+private val LABEL = Regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+/** ASCII host names with at least two labels and a non-numeric top level, or a dotted IPv4 address. */
+private fun isValidHost(host: String): Boolean {
+    if (host.length > 253) return false
+    val labels = host.split('.')
+    if (labels.size < 2) return false
+    if (labels.all { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }) return labels.size == 4 && labels.all { it.toInt() <= 255 }
+    if (!labels.all { LABEL.matches(it) }) return false
+    return !labels.last().all { it in '0'..'9' }
 }
 
 /** Lower-case host of an http(s) URL without port, or null. */

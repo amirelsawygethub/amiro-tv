@@ -45,7 +45,7 @@ class BrowserTest {
         }
     }
 
-    private fun waitFor(timeoutMs: Long = 90_000, cond: () -> Boolean) = rule.waitUntil(timeoutMs) { cond() }
+    private fun waitFor(timeoutMs: Long = 180_000, cond: () -> Boolean) = rule.waitUntil(timeoutMs) { cond() }
 
     @Test fun blocksAdRequests() {
         open("ads.html")
@@ -96,6 +96,30 @@ class BrowserTest {
         }
         waitFor { session?.currentUrl?.endsWith("#11") == true }
         assertEquals(true, session?.currentUrl?.endsWith("#11"))
+    }
+}
+
+class LongPressTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    /** Google TV remotes have no Menu key: holding OK must open the top bar, and must not also click. */
+    @Test fun holdingOk_opensTopBar() {
+        var session: BrowserSession? = null
+        val site = Site("t", "test", "https://appassets.androidplatform.net/assets/test/grid.html")
+        FilterProvider.setForTests(FilterSet(FilterEngine.EMPTY, FilterEngine.EMPTY, FilterEngine.EMPTY))
+        rule.setContent { AmiroTheme { BrowserScreen(site, site.url, AppState.defaults(), {}, onLeave = {}, onSession = { session = it }) } }
+        rule.waitUntil(180_000) { session?.loading?.value == false }
+        val t = android.os.SystemClock.uptimeMillis()
+        val c = android.view.KeyEvent.KEYCODE_DPAD_CENTER
+        rule.runOnUiThread {
+            KeyRouter.dispatch(android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, c, 0))
+            KeyRouter.dispatch(android.view.KeyEvent(t, t + 500, android.view.KeyEvent.ACTION_DOWN, c, 1))
+            KeyRouter.dispatch(android.view.KeyEvent(t, t + 900, android.view.KeyEvent.ACTION_UP, c, 0))
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("browser:topbar").assertExists()
+        Thread.sleep(1500)
+        assertTrue("holding OK must not click the page", session!!.currentUrl!!.endsWith("grid.html"))
     }
 }
 

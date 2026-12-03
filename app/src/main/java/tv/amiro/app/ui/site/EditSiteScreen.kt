@@ -53,12 +53,16 @@ fun EditSiteScreen(
     var trusted by remember { mutableStateOf(site?.trustedHosts ?: emptySet()) }
     var error by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
+    val saveButton = remember { FocusRequester() }
+    var refocusSave by remember { mutableStateOf(false) }
+    LaunchedEffect(refocusSave) { if (refocusSave) { runCatching { saveButton.requestFocus() }; refocusSave = false } }
 
     fun save() {
         when (val r = normalizeUserUrl(address)) {
             is UrlResult.Invalid -> error = r.message
             is UrlResult.Ok -> {
-                val host = hostOf(r.url)!!.removePrefix("www.")
+                // normalizeUserUrl guarantees a host; stay defensive rather than crash the TV.
+                val host = hostOf(r.url)?.removePrefix("www.") ?: run { error = "Enter a web address like cno.to"; return }
                 val sameAddress = site != null && hostOf(site.url) == hostOf(r.url)
                 onSave(
                     Site(
@@ -105,12 +109,12 @@ fun EditSiteScreen(
             trusted.sorted().forEach { h ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(h, color = AmiroColors.TextPrimary, style = MaterialTheme.typography.bodyLarge)
-                    OutlinedButton(onClick = { trusted = trusted - h }, modifier = Modifier.testTag("trusted:remove:$h")) { Text("Remove") }
+                    OutlinedButton(onClick = { trusted = trusted - h; refocusSave = true }, modifier = Modifier.testTag("trusted:remove:$h")) { Text("Remove") }
                 }
             }
         }
         Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(onClick = ::save, modifier = Modifier.testTag("save")) { Text("Save") }
+            Button(onClick = ::save, modifier = Modifier.focusRequester(saveButton).testTag("save")) { Text("Save") }
             OutlinedButton(onClick = onCancel, modifier = Modifier.testTag("cancel")) { Text("Cancel") }
         }
     }

@@ -77,3 +77,9 @@ fun cosmeticInjectionJs(css: String): String {
 }catch(e){}})();
 """.trim()
 }
+
+/** Keeps the remote pointer on screen; null until the page view has been laid out. */
+fun clampCursor(x: Float, y: Float, width: Float, height: Float): Pair<Float, Float>? {
+    if (width <= 0f || height <= 0f) return null
+    return x.coerceIn(0f, width - 1f) to y.coerceIn(0f, height - 1f)
+}

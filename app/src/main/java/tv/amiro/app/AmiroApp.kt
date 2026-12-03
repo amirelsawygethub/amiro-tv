@@ -70,14 +70,20 @@ class AmiroApp : Application() {
     fun installUpdate(info: ReleaseInfo) {
         _updateOffer.value = null
         if (!updater.canInstall()) {
-            setStatus("Allow Amiro TV to install updates, then choose Check for updates again.")
-            updater.openInstallPermissionSettings()
+            if (updater.openInstallPermissionSettings()) {
+                setStatus("Allow Amiro TV to install updates, then choose Check for updates again.")
+            } else {
+                setStatus("This TV has no screen to allow app installs. Install the update with Downloader instead (see the install guide).")
+            }
             return
         }
         setStatus("Downloading Amiro TV ${info.version}…")
         appScope.launch {
             runCatching { updater.download(info) }
-                .onSuccess { setStatus(null); updater.install(it) }
+                .onSuccess { apk ->
+                    if (updater.install(apk)) setStatus(null)
+                    else setStatus("This TV could not open the installer. Install the update with Downloader instead.")
+                }
                 .onFailure { setStatus("The update could not be downloaded. Try again later.") }
         }
     }

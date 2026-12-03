@@ -24,7 +24,11 @@ data class PageMeta(val title: String = "", val image: String? = null, val icon:
  * Everything one browser screen knows, shared between WebView callbacks (any thread) and Compose.
  * Contains no Android types so its rules stay easy to follow.
  */
-class BrowserSession(initialSite: Site, private val filters: () -> FilterSet) {
+class BrowserSession(
+    initialSite: Site,
+    private val filters: () -> FilterSet,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     @Volatile var site: Site = initialSite
     @Volatile var currentUrl: String? = null
         private set
@@ -67,9 +71,26 @@ class BrowserSession(initialSite: Site, private val filters: () -> FilterSet) {
         return blocked
     }
 
-    fun decideNavigation(url: String, isRedirect: Boolean): NavDecision {
+    @Volatile private var tapHref: String? = null
+    @Volatile private var tapAt = 0L
+
+    /** The remote just clicked a link pointing at [href]; a matching navigation in the next few seconds is the user's choice. */
+    fun onUserTap(href: String?) {
+        tapHref = href?.substringBefore('#')
+        tapAt = clock()
+    }
+
+    private fun userChose(url: String, isRedirect: Boolean, hasGesture: Boolean): Boolean {
+        val href = tapHref ?: return false
+        if (isRedirect || !hasGesture || clock() - tapAt > TAP_WINDOW_MS) return false
+        return url.substringBefore('#') == href
+    }
+
+    fun decideNavigation(url: String, isRedirect: Boolean, hasGesture: Boolean = false): NavDecision {
         val effective = if (tempAllowed.isEmpty()) site else site.copy(trustedHosts = site.trustedHosts + tempAllowed)
-        val d = decideTopLevelNavigation(effective, currentUrl, url, isRedirect)
+        val chose = userChose(url, isRedirect, hasGesture)
+        if (chose) tapHref = null
+        val d = decideTopLevelNavigation(effective, currentUrl, url, isRedirect, userChoseTarget = chose)
         if (d == NavDecision.BLOCK_REDIRECT) {
             _blocked.update { it + 1 }
             if (hostOf(url) != null) {
@@ -119,5 +140,10 @@ class BrowserSession(initialSite: Site, private val filters: () -> FilterSet) {
     fun onTitle(title: String) { if (_meta.value.title.isBlank()) _meta.update { it.copy(title = title) } }
     fun setPseudoFullscreen(on: Boolean) { _pseudoFull.value = on }
     fun toggleNavMode() { _navMode.update { if (it == NavMode.LINKS) NavMode.POINTER else NavMode.LINKS } }
-    fun onRendererGone() { _rendererGeneration.update { it + 1 } }
+    fun onRendererGone() {
+        _pseudoFull.value = false
+        _rendererGeneration.update { it + 1 }
+    }
+
+    private companion object { const val TAP_WINDOW_MS = 5_000L }
 }

@@ -1,5 +1,6 @@
 package tv.amiro.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,6 +88,7 @@ fun AmiroRoot(
                 )
                 Screen.Settings -> SettingsScreen(
                     state = state,
+                    overlay = showUpdate || pinRequest != null || settingPin,
                     versionName = versionName,
                     statusMessage = services.settingsStatus(),
                     actions = SettingsActions(
@@ -100,6 +102,10 @@ fun AmiroRoot(
                 is Screen.Browser -> services.browser(s)
                 is Screen.PinGate -> LaunchedEffect(s) { guard { navigator.replace(s.next) } }
             }
+            // Safety net: if focus is ever lost, Back still behaves (closes the top layer, or goes back a screen)
+            // instead of reaching the system and closing the app.
+            BackHandler(enabled = screen is Screen.Settings || screen is Screen.EditSite) { navigator.back() }
+            BackHandler(enabled = pinRequest != null || settingPin) { pinRequest = null; settingPin = false }
             pinRequest?.let { action ->
                 PinEntryScreen(
                     pinHash = state.settings.pinHash,

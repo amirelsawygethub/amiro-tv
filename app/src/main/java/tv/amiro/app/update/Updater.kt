@@ -59,20 +59,27 @@ class Updater(private val context: Context, private val releasesApi: String, pri
 
     fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
 
-    /** Opens the system screen where the user allows Amiro TV to install updates. */
-    fun openInstallPermissionSettings() {
-        context.startActivity(
-            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    /**
+     * Opens the system screen where the user allows Amiro TV to install updates. Some TV builds lack the
+     * per-app screen, so fall back to the general list, then to Security settings. False if none exists.
+     */
+    fun openInstallPermissionSettings(): Boolean = listOf(
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES),
+        Intent(Settings.ACTION_SECURITY_SETTINGS),
+    ).any { tryStart(it) }
+
+    /** False when the TV has no installer screen to hand the update to. */
+    fun install(apk: File): Boolean {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
+        return tryStart(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
         )
     }
 
-    fun install(apk: File) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
+    private fun tryStart(intent: Intent): Boolean = try {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+    } catch (_: android.content.ActivityNotFoundException) { false } catch (_: SecurityException) { false }
 }

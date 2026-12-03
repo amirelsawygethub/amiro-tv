@@ -110,4 +110,19 @@ class FilterEngineTest {
         assertFalse(FilterEngine.EMPTY.shouldBlock("https://ads.example/", page, SCRIPT))
         assertEquals("", FilterEngine.EMPTY.cosmeticCss("cno.to"))
     }
+
+    @Test fun cosmeticException_removesGenericSelectorForThatSite() {
+        val e = engine("##.ad-box", "##.promo", "cno.to#@#.ad-box")
+        assertFalse(e.cosmeticCss("cno.to").contains(".ad-box"))
+        assertTrue(e.cosmeticCss("cno.to").contains(".promo"))
+        assertTrue(e.cosmeticCss("ok.ru").contains(".ad-box"))
+    }
+
+    @Test fun genericHide_disablesGenericCosmeticsForSite() {
+        val e = engine("##.ad-box", "cno.to##.site-ad", "@@||cno.to^\$generichide")
+        val css = e.cosmeticCss("www.cno.to")
+        assertFalse(css.contains(".ad-box"))
+        assertTrue(css.contains(".site-ad"))
+        assertTrue(e.cosmeticCss("ok.ru").contains(".ad-box"))
+    }
 }
