@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import tv.amiro.app.browser.FilterProvider
 import tv.amiro.app.data.AppRepository
+import tv.amiro.app.filters.FilterUpdateWorker
 import java.io.File
 
 class AmiroApp : Application() {
@@ -15,7 +16,7 @@ class AmiroApp : Application() {
     lateinit var repository: AppRepository
         private set
 
-    internal val _status = MutableStateFlow<String?>(null)
+    private val _status = MutableStateFlow<String?>(null)
     /** Short message shown on the Settings screen (filter refresh / update check results). */
     val statusMessage: StateFlow<String?> = _status
 
@@ -23,8 +24,14 @@ class AmiroApp : Application() {
         super.onCreate()
         repository = AppRepository(File(filesDir, "state.json"), appScope)
         FilterProvider.init(this, appScope)
+        FilterUpdateWorker.schedule(this)
     }
 
-    fun refreshFilters() { _status.value = "Updating ad-blocking lists…" }
+    fun setStatus(message: String?) { _status.value = message }
+
+    fun refreshFilters() {
+        setStatus("Updating ad-blocking lists…")
+        FilterUpdateWorker.runNow(this)
+    }
     fun checkForUpdatesNow() { _status.value = "Checking for updates…" }
 }

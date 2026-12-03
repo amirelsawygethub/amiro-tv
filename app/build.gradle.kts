@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -8,7 +10,30 @@ plugins {
 val releaseVersion: String = (System.getenv("AMIRO_VERSION") ?: "1.0.0").removePrefix("v")
 val buildNumber: Int = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
+val filterAssetsDir = layout.buildDirectory.dir("generated/filterAssets")
+
+// Bundles current ad-blocking lists into the APK so blocking works from the first launch, offline.
+val downloadFilterLists by tasks.registering {
+    val out = filterAssetsDir
+    outputs.dir(out)
+    doLast {
+        val dir = out.get().asFile.resolve("filters").apply { mkdirs() }
+        mapOf(
+            "easylist.txt" to "https://raw.githubusercontent.com/easylist/easylist/gh-pages/easylist.txt",
+            "easyprivacy.txt" to "https://raw.githubusercontent.com/easylist/easylist/gh-pages/easyprivacy.txt",
+            "ublock-filters.txt" to "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",
+            "fanboy-annoyance.txt" to "https://raw.githubusercontent.com/easylist/easylist/gh-pages/fanboy-annoyance.txt",
+        ).forEach { (name, url) ->
+            val text = URI(url).toURL().readText()
+            val lines = text.lineSequence().count { it.isNotBlank() && !it.startsWith("!") }
+            check(lines >= 1000) { "Filter list $name looks wrong ($lines rules)" }
+            dir.resolve(name).writeText(text)
+        }
+    }
+}
+
 android {
+    sourceSets["main"].assets.srcDir(filterAssetsDir)
     namespace = "tv.amiro.app"
     compileSdk = 35
 
@@ -95,3 +120,5 @@ dependencies {
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.espresso.core)
 }
+
+tasks.named("preBuild") { dependsOn(downloadFilterLists) }
