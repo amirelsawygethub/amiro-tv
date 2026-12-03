@@ -3,11 +3,15 @@ package tv.amiro.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.tv.material3.Text
+import tv.amiro.app.ui.AmiroRoot
+import tv.amiro.app.ui.Navigator
 
 class MainActivity : ComponentActivity() {
+    private val navigator = Navigator()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { Text("Amiro TV") }
+        val app = application as AmiroApp
+        setContent { AmiroRoot(app.repository, navigator, onExit = { finish() }) }
     }
 }
