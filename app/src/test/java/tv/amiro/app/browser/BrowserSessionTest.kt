@@ -41,6 +41,26 @@ class BrowserSessionTest {
         assertEquals(BLOCK_REDIRECT, s.decideNavigation("https://server2.net/e/1", isRedirect = false, hasGesture = true))
     }
 
+    @Test fun rendererDyingTwiceQuickly_showsErrorInsteadOfReloadingForever() {
+        var t = 1_000L
+        val s = session { t }
+        s.onRendererGone()
+        assertEquals(null, s.error.value)
+        t += 20_000
+        s.onRendererGone()
+        assertEquals("This page keeps crashing", s.error.value?.title)
+        assertEquals("https://cno.to/movie/1", s.error.value?.url)
+    }
+
+    @Test fun rendererDyingRarely_reloadsSilently() {
+        var t = 1_000L
+        val s = session { t }
+        s.onRendererGone()
+        t += 120_000
+        s.onRendererGone()
+        assertEquals(null, s.error.value)
+    }
+
     @Test fun rendererGone_endsPseudoFullscreen() {
         val s = session()
         s.setPseudoFullscreen(true)

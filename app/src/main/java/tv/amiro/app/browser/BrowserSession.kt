@@ -140,10 +140,30 @@ class BrowserSession(
     fun onTitle(title: String) { if (_meta.value.title.isBlank()) _meta.update { it.copy(title = title) } }
     fun setPseudoFullscreen(on: Boolean) { _pseudoFull.value = on }
     fun toggleNavMode() { _navMode.update { if (it == NavMode.LINKS) NavMode.POINTER else NavMode.LINKS } }
+    @Volatile private var lastRendererDeath = Long.MIN_VALUE / 2
+
+    /**
+     * The page's renderer died. A fresh WebView replaces the dead one; if this keeps happening the page is
+     * not reloaded again automatically (that would loop forever) and the error panel offers Retry instead.
+     */
     fun onRendererGone() {
+        val now = clock()
+        val repeated = now - lastRendererDeath < CRASH_LOOP_WINDOW_MS
+        lastRendererDeath = now
         _pseudoFull.value = false
+        if (repeated) {
+            _error.value = ErrorInfo(
+                "This page keeps crashing",
+                "The TV's web engine stopped twice on this page. Try again, or go back Home.",
+                currentUrl ?: site.url,
+            )
+            _loading.value = false
+        }
         _rendererGeneration.update { it + 1 }
     }
 
-    private companion object { const val TAP_WINDOW_MS = 5_000L }
+    private companion object {
+        const val TAP_WINDOW_MS = 5_000L
+        const val CRASH_LOOP_WINDOW_MS = 60_000L
+    }
 }

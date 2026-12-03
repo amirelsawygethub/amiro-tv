@@ -322,7 +322,8 @@ fun BrowserScreen(
                 factory = { ctx ->
                     AmiroWebView(ctx, session, events).also { wv ->
                         webView = wv
-                        wv.loadUrl(session.currentUrl ?: startUrl)
+                        // After a crash loop the error panel is showing; Retry loads the page on this fresh view.
+                        if (session.error.value == null) wv.loadUrl(session.currentUrl ?: startUrl)
                         wv.requestFocus()
                     }
                 },
