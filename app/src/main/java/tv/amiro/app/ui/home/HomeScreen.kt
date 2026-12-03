@@ -82,6 +82,8 @@ fun HomeScreen(
     actions: HomeActions,
     /** Survives leaving and re-entering Home, so focus returns to the tile last used. */
     focusMemory: MutableState<String?> = remember { mutableStateOf(null) },
+    /** True while a dialog owned by the caller (update offer, PIN pad) is on top of Home. */
+    externalDialog: Boolean = false,
 ) {
     val featured = state.featured()
     var dialog by remember { mutableStateOf<HomeDialog?>(null) }
@@ -100,10 +102,13 @@ fun HomeScreen(
         add("settings"); add("hero:open")
     }
     val defaultKey = if (featured != null) RESUME_KEY else state.sites.firstOrNull()?.let { siteKey(it.id) } ?: ADD_SITE_KEY
-    val blocked = dialog != null
+    val blocked = dialog != null || externalDialog
 
-    LaunchedEffect(dialog == null, validKeys) {
-        if (dialog != null) return@LaunchedEffect
+    LaunchedEffect(blocked, validKeys) {
+        if (blocked) {
+            if (restoreKey == null) restoreKey = focusKey ?: defaultKey
+            return@LaunchedEffect
+        }
         val target = restoreKey?.takeIf { it in validKeys } ?: focusKey?.takeIf { it in validKeys } ?: defaultKey
         restoreKey = null
         focusKey = target

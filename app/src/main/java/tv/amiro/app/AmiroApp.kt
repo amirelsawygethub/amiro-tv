@@ -8,7 +8,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import tv.amiro.app.browser.FilterProvider
 import tv.amiro.app.data.AppRepository
+import kotlinx.coroutines.launch
 import tv.amiro.app.filters.FilterUpdateWorker
+import tv.amiro.app.update.Updater
+import tv.amiro.core.update.ReleaseInfo
+import tv.amiro.core.update.shouldCheck
 import java.io.File
 
 class AmiroApp : Application() {
@@ -33,5 +37,48 @@ class AmiroApp : Application() {
         setStatus("Updating ad-blocking lists…")
         FilterUpdateWorker.runNow(this)
     }
-    fun checkForUpdatesNow() { _status.value = "Checking for updates…" }
+    private val _updateOffer = MutableStateFlow<ReleaseInfo?>(null)
+    val updateOffer: StateFlow<ReleaseInfo?> = _updateOffer
+    private val updater by lazy { Updater(this, BuildConfig.RELEASES_API, BuildConfig.VERSION_NAME) }
+
+    /** Daily automatic check (silent when up to date or offline). */
+    fun checkForUpdatesIfDue() {
+        if (!shouldCheck(System.currentTimeMillis(), repository.state.value.settings.lastUpdateCheckAt)) return
+        appScope.launch {
+            runCatching { updater.check() }.onSuccess { info ->
+                repository.update { it.copy(settings = it.settings.copy(lastUpdateCheckAt = System.currentTimeMillis())) }
+                _updateOffer.value = info
+            }
+        }
+    }
+
+    fun checkForUpdatesNow() {
+        setStatus("Checking for updates…")
+        appScope.launch {
+            runCatching { updater.check() }
+                .onSuccess { info ->
+                    repository.update { it.copy(settings = it.settings.copy(lastUpdateCheckAt = System.currentTimeMillis())) }
+                    _updateOffer.value = info
+                    setStatus(if (info == null) "You have the latest version." else null)
+                }
+                .onFailure { setStatus("Could not check for updates. Check the internet connection.") }
+        }
+    }
+
+    fun dismissUpdate() { _updateOffer.value = null }
+
+    fun installUpdate(info: ReleaseInfo) {
+        _updateOffer.value = null
+        if (!updater.canInstall()) {
+            setStatus("Allow Amiro TV to install updates, then choose Check for updates again.")
+            updater.openInstallPermissionSettings()
+            return
+        }
+        setStatus("Downloading Amiro TV ${info.version}…")
+        appScope.launch {
+            runCatching { updater.download(info) }
+                .onSuccess { setStatus(null); updater.install(it) }
+                .onFailure { setStatus("The update could not be downloaded. Try again later.") }
+        }
+    }
 }

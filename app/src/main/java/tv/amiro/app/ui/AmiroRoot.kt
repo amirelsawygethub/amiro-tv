@@ -11,7 +11,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import tv.amiro.app.data.AppRepository
+import tv.amiro.app.ui.components.DialogOption
+import tv.amiro.app.ui.components.TvDialog
+import tv.amiro.core.update.ReleaseInfo
 import tv.amiro.app.ui.home.HomeActions
 import tv.amiro.app.ui.home.HomeScreen
 import tv.amiro.app.ui.pin.PinEntryScreen
@@ -29,7 +34,10 @@ class RootServices(
     val browser: @Composable (Screen.Browser) -> Unit = {},
     val refreshFilters: () -> Unit = {},
     val checkForUpdates: () -> Unit = {},
-    val settingsStatus: () -> String? = { null },
+    val settingsStatus: @Composable () -> String? = { null },
+    val updateOffer: StateFlow<ReleaseInfo?> = MutableStateFlow(null),
+    val installUpdate: (ReleaseInfo) -> Unit = {},
+    val dismissUpdate: () -> Unit = {},
 )
 
 @Composable
@@ -45,6 +53,8 @@ fun AmiroRoot(
     val homeFocus = remember { mutableStateOf<String?>(null) }
     var pinRequest by remember { mutableStateOf<(() -> Unit)?>(null) }
     var settingPin by remember { mutableStateOf(false) }
+    val update by services.updateOffer.collectAsState()
+    val showUpdate = update != null && screen !is Screen.Browser
 
     val guard: (() -> Unit) -> Unit = { action ->
         if (repository.state.value.settings.pinHash == null) action() else pinRequest = action
@@ -55,6 +65,7 @@ fun AmiroRoot(
             when (val s = screen) {
                 Screen.Home -> HomeScreen(
                     state = state,
+                    externalDialog = showUpdate || pinRequest != null || settingPin,
                     focusMemory = homeFocus,
                     actions = HomeActions(
                         openSite = { navigator.go(Screen.Browser(it.id, it.url)) },
@@ -94,6 +105,18 @@ fun AmiroRoot(
                     pinHash = state.settings.pinHash,
                     onSuccess = { pinRequest = null; action() },
                     onCancel = { pinRequest = null },
+                )
+            }
+            val offer = update
+            if (showUpdate && offer != null) {
+                TvDialog(
+                    title = "Amiro TV ${offer.version} is available",
+                    message = offer.notes.ifBlank { null }?.take(400),
+                    options = listOf(
+                        DialogOption("Install now") { services.installUpdate(offer) },
+                        DialogOption("Later") { services.dismissUpdate() },
+                    ),
+                    onDismiss = services.dismissUpdate,
                 )
             }
             if (settingPin) {

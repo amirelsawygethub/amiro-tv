@@ -38,10 +38,18 @@ class MainActivity : ComponentActivity() {
                     },
                     refreshFilters = app::refreshFilters,
                     checkForUpdates = app::checkForUpdatesNow,
-                    settingsStatus = { app.statusMessage.value },
+                    settingsStatus = { app.statusMessage.collectAsState().value },
+                    updateOffer = app.updateOffer,
+                    installUpdate = app::installUpdate,
+                    dismissUpdate = app::dismissUpdate,
                 ),
             )
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        (application as AmiroApp).checkForUpdatesIfDue()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = KeyRouter.dispatch(event) || super.dispatchKeyEvent(event)
