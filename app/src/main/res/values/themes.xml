@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Amiro" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/amiro_bg</item>
+        <item name="android:colorAccent">@color/amiro_accent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>
