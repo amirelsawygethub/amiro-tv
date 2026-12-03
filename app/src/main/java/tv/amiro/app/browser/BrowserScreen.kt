@@ -71,7 +71,6 @@ import tv.amiro.core.net.hostOf
 import tv.amiro.core.net.isSameSite
 import kotlin.math.roundToInt
 
-private const val MENU_DOUBLE_PRESS_MS = 600L
 private const val SEEK_SECONDS = 10
 
 @Composable
@@ -97,7 +96,6 @@ fun BrowserScreen(
     var webView by remember { mutableStateOf<AmiroWebView?>(null) }
     var customView by remember { mutableStateOf<Pair<View, WebChromeClient.CustomViewCallback>?>(null) }
     var topBar by remember { mutableStateOf(false) }
-    var lastMenuUp by remember { mutableStateOf(0L) }
     // A long press on OK opened the top bar; its key-up must not also click.
     var swallowCenterUp by remember { mutableStateOf(false) }
     var fullscreenSince by remember { mutableStateOf(0L) }
@@ -218,9 +216,8 @@ fun BrowserScreen(
                 KeyEvent.KEYCODE_MENU -> {
                     if (error != null) return@Interceptor true // nothing to show over the error panel
                     if (up) {
-                        val now = System.currentTimeMillis()
-                        if (now - lastMenuUp < MENU_DOUBLE_PRESS_MS) { topBar = !topBar; session.toggleNavMode() } else topBar = !topBar
-                        lastMenuUp = now
+                        // The pointer/link switch lives in the top bar; a double press toggled it by accident.
+                        topBar = !topBar
                         if (!topBar) focusPage()
                     }
                     true
@@ -306,7 +303,10 @@ fun BrowserScreen(
     DisposableEffect(lifecycle, webView) {
         val obs = LifecycleEventObserver { _, ev ->
             when (ev) {
-                Lifecycle.Event.ON_PAUSE -> webView?.onPause()
+                Lifecycle.Event.ON_PAUSE -> {
+                    webView?.onPause()
+                    android.webkit.CookieManager.getInstance().flush() // keep site logins if the TV kills the app
+                }
                 Lifecycle.Event.ON_RESUME -> webView?.onResume()
                 else -> Unit
             }

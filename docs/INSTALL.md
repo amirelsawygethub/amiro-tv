@@ -57,7 +57,7 @@ The first time, Android asks you to allow Amiro TV to install apps: switch it on
 | "App not installed" | An older test copy with a different signature is installed. Uninstall Amiro TV (Settings > Apps > Amiro TV > Uninstall), then install again. |
 | Downloader says the download failed | Check the address letter by letter. Try again; GitHub is occasionally slow. |
 | The address is too long to type | Use the USB method: copy `amiro-tv.apk` to a USB stick on a computer, plug it into the TV, open it with a file manager app (e.g. **File Commander** from the Play Store) and install. |
-| A site shows only a black screen or says to disable the ad blocker | In Amiro TV, press **Menu** on that site's tile, choose **Edit**, set **Ad blocking** to **Relaxed**, and Save. |
+| A site shows only a black screen or says to disable the ad blocker | In Amiro TV, hold **OK** (or press **Menu**) on that site's tile, choose **Edit**, set **Ad blocking** to **Relaxed**, and Save. |
 
 ## Note on future Android rules
 
