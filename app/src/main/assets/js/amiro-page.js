@@ -103,15 +103,61 @@
     if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) === 0) return null;
     return r;
   }
-  function candidates() {
-    var all = document.querySelectorAll(SELECTOR), out = [];
-    for (var i = 0; i < all.length; i++) {
-      var el = all[i];
-      if (el.closest && el.parentElement && el.parentElement.closest('a[href],button') && el.tagName !== 'INPUT') continue; // inner parts of a link
-      var r = visible(el);
-      if (r) out.push({ el: el, r: r });
+  /* Streaming sites often build server and episode lists from plain elements wired up by script. Two more
+     signals find those: the hand cursor sites put on anything clickable, and server/episode class names. */
+  var EXTRA = '[class*="server" i],[class*="episode" i],[data-server],[data-link]';
+  var SKIP = { HTML: 1, BODY: 1, SCRIPT: 1, STYLE: 1, HEAD: 1, META: 1, LINK: 1, BR: 1, OPTION: 1 };
+  var MAX_SCAN = 5000;
+  var pointerCache = null, observed = null;
+
+  function pointerEls() {
+    if (!document.body) return [];
+    if (observed !== document.body) pointerCache = null; // the site swapped its whole page body
+    if (pointerCache) return pointerCache;
+    if (observed !== document.body && window.MutationObserver) {
+      observed = document.body;
+      new MutationObserver(function () { pointerCache = null; })
+        .observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     }
-    return out;
+    var all = document.body.getElementsByTagName('*'), out = [], n = Math.min(all.length, MAX_SCAN);
+    for (var i = 0; i < n; i++) {
+      var el = all[i];
+      if (SKIP[el.tagName]) continue;
+      if (getComputedStyle(el).cursor !== 'pointer') continue;
+      var p = el.parentElement; // the cursor is inherited: keep only the outermost element that sets it
+      if (p && !SKIP[p.tagName] && getComputedStyle(p).cursor === 'pointer') continue;
+      out.push(el);
+    }
+    return (pointerCache = out);
+  }
+
+  function candidates() {
+    var out = [], seen = new Set(), extra = [];
+    function consider(el, isExtra) {
+      if (seen.has(el)) return;
+      seen.add(el);
+      if (el.parentElement && el.parentElement.closest('a[href],button') && el.tagName !== 'INPUT') return; // inner parts of a link
+      var r = visible(el);
+      if (!r) return;
+      var c = { el: el, r: r };
+      out.push(c);
+      if (isExtra) extra.push(c);
+    }
+    var all = document.querySelectorAll(SELECTOR);
+    for (var i = 0; i < all.length; i++) consider(all[i], false);
+    var more = document.querySelectorAll(EXTRA);
+    for (var j = 0; j < more.length; j++) consider(more[j], true);
+    var ptr = pointerEls();
+    for (var k = 0; k < ptr.length; k++) consider(ptr[k], true);
+    if (!extra.length) return out;
+    // A new-style match that holds other clickable items is a list or a card wrapper: jump to its items instead.
+    var holders = new Set();
+    for (var m = 0; m < out.length; m++) {
+      for (var a = out[m].el.parentElement; a && a !== document.body; a = a.parentElement) {
+        if (seen.has(a)) holders.add(a);
+      }
+    }
+    return out.filter(function (c) { return extra.indexOf(c) < 0 || !holders.has(c.el); });
   }
   function highlight(el) {
     if (current && saved !== null) { current.style.outline = saved.o; current.style.outlineOffset = saved.oo; current.style.boxShadow = saved.bs; }
@@ -213,5 +259,10 @@
     exitFull: exitFull,
     isFull: function () { return !!fullEl; },
     scroll: function (dx, dy) { scrollBy(dx, dy); },
+    /* Read-only views for the page-script tests. */
+    debug: {
+      candidates: function () { return candidates().map(function (c) { return c.el; }); },
+      current: function () { return current ? current.textContent.trim() : null; },
+    },
   };
 })();

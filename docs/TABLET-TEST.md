@@ -36,4 +36,4 @@ Work through `ACCEPTANCE-CHECKLIST.md` with the table above. On the tablet, pay 
 ## Not covered by a tablet
 
 Remote-only behaviour (link jumping with the arrows, the pointer, hold OK, TV-sized text from across the
-room, Google TV launcher banner) still needs the TV and the 17-point checklist.
+room, Google TV launcher banner) still needs the TV and the 18-point checklist.

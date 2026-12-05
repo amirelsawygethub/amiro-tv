@@ -1,0 +1,87 @@
+// Runs app/src/main/assets/js/amiro-page.js in real Chromium against pages shaped like streaming sites,
+// and checks that the remote's link jumping reaches their server and episode lists.
+// Run: node tools/page-script-test/page-script.test.mjs
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const here = path.dirname(fileURLToPath(import.meta.url));
+const script = path.resolve(here, '../../app/src/main/assets/js/amiro-page.js');
+
+const SITE = `<!doctype html><html><head><style>
+  body{margin:0;font:16px sans-serif} .srv{display:inline-block;padding:10px 20px;margin:4px;cursor:pointer;background:#333;color:#fff}
+  .episode-card{display:inline-block;width:160px;height:90px;margin:6px;background:#555}
+  .row{padding:10px}
+</style></head><body>
+  <div class="row"><a href="/home">Home</a></div>
+  <div class="row"><ul class="servers" style="list-style:none;margin:0;padding:0">
+    <li class="srv" data-id="1"><span>Server 1</span></li><li class="srv" data-id="2"><span>Server 2</span></li><li class="srv" data-id="3"><span>Server 3</span></li>
+  </ul></div>
+  <div class="row"><div class="episode-card">Ep 1</div><div class="episode-card">Ep 2</div></div>
+  <div class="row"><div>Plain text</div></div>
+  <script>
+    window.chosen = null;
+    document.querySelectorAll('.srv').forEach(function (li) { li.addEventListener('click', function () { window.chosen = li.dataset.id; }); });
+  </script>
+</body></html>`;
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+let failures = 0;
+async function test(name, fn) {
+  try { await fn(); console.log('PASS', name); } catch (e) { failures++; console.log('FAIL', name, '\n ', e.message); }
+}
+async function load(html) {
+  await page.goto('about:blank'); // a fresh window, as on a real page load
+  await page.setContent(html);
+  await page.addScriptTag({ path: script });
+}
+const texts = () => page.evaluate(() => window.__amiro.debug.candidates().map((el) => el.textContent.trim()));
+const current = () => page.evaluate(() => window.__amiro.debug.current());
+
+await test('server list items built without links are reachable', async () => {
+  await load(SITE);
+  const t = await texts();
+  for (const want of ['Home', 'Server 1', 'Server 2', 'Server 3']) assert.ok(t.includes(want), `missing ${want} in ${JSON.stringify(t)}`);
+});
+
+await test('episode cards are reachable', async () => {
+  await load(SITE);
+  const t = await texts();
+  assert.ok(t.includes('Ep 1') && t.includes('Ep 2'), JSON.stringify(t));
+});
+
+await test('no duplicates for inner parts, no whole-list container, no plain text', async () => {
+  await load(SITE);
+  const t = await texts();
+  assert.equal(t.filter((x) => x === 'Server 1').length, 1, JSON.stringify(t));
+  assert.ok(!t.some((x) => x.startsWith('Server 1') && x.includes('Server 2')), 'container highlighted: ' + JSON.stringify(t));
+  assert.ok(!t.includes('Plain text'), JSON.stringify(t));
+});
+
+await test('arrows move along the server row and OK picks that server', async () => {
+  await load(SITE);
+  await page.evaluate(() => window.__amiro.move('down')); // first press highlights the first item (Home)
+  await page.evaluate(() => window.__amiro.move('down')); // to Server 1
+  assert.equal(await current(), 'Server 1');
+  await page.evaluate(() => window.__amiro.move('right'));
+  assert.equal(await current(), 'Server 2');
+  const p = await page.evaluate(() => window.__amiro.clickPoint());
+  await page.mouse.click(p.x, p.y);
+  assert.equal(await page.evaluate(() => window.chosen), '2');
+});
+
+await test('finding clickable items stays fast on a large page', async () => {
+  const many = Array.from({ length: 3000 }, (_, i) => `<div class="${i % 10 === 0 ? 'srv' : 'x'}">item ${i}</div>`).join('');
+  await load(SITE.replace('</body>', many + '</body>'));
+  const ms = await page.evaluate(() => { const t = performance.now(); window.__amiro.debug.candidates(); return performance.now() - t; }); // first press: nothing cached
+  console.log(`   candidates() on ~3000 elements: ${ms.toFixed(1)} ms per press`);
+  assert.ok(ms < 60, `too slow: ${ms} ms`);
+});
+
+await browser.close();
+if (failures) { console.log(`${failures} failed`); process.exit(1); }
+console.log('all passed');
