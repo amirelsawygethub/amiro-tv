@@ -61,6 +61,26 @@ class BrowserSessionTest {
         assertEquals(null, s.error.value)
     }
 
+    @Test fun fingerTapOnLink_opensOtherSite() {
+        var t = 1_000L
+        val s = session { t }
+        s.onPageTouch()
+        t += 120
+        s.onPageTapHref("https://server2.net/e/1")
+        assertEquals(ALLOW, s.decideNavigation("https://server2.net/e/1", isRedirect = false, hasGesture = true))
+    }
+
+    @Test fun tapReportWithoutRealTouch_isIgnored() {
+        var t = 1_000L
+        val s = session { t }
+        s.onPageTapHref("https://ads.net/x") // a page script posting a fake tap
+        assertEquals(BLOCK_REDIRECT, s.decideNavigation("https://ads.net/x", isRedirect = false, hasGesture = true))
+        s.onPageTouch()
+        t += 5_000
+        s.onPageTapHref("https://ads.net/x") // long after the finger lifted
+        assertEquals(BLOCK_REDIRECT, s.decideNavigation("https://ads.net/x", isRedirect = false, hasGesture = true))
+    }
+
     @Test fun rendererGone_endsPseudoFullscreen() {
         val s = session()
         s.setPseudoFullscreen(true)

@@ -50,9 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.tv.material3.Button
+import tv.amiro.app.ui.components.Button
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
+import tv.amiro.app.ui.components.OutlinedButton
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import tv.amiro.app.ui.theme.AmiroColors
@@ -103,6 +103,9 @@ fun BrowserScreen(
     val cursorX = remember { mutableFloatStateOf(-1f) }
     val cursorY = remember { mutableFloatStateOf(-1f) }
     val currentState by rememberUpdatedState(state)
+    // Tablets and phones have no remote: they get an on-screen menu button instead of "hold OK".
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isTv = remember { context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) }
     val save by rememberUpdatedState(update)
 
     // Keep the session's site in step with edits (e.g. "Always allow") made while browsing.
@@ -400,7 +403,7 @@ fun BrowserScreen(
         toast?.let { host ->
             if (!topBar) {
                 Text(
-                    "Blocked a jump to $host  ·  hold OK to allow",
+                    if (isTv) "Blocked a jump to $host  ·  hold OK to allow" else "Blocked a jump to $host  ·  tap ☰ to allow",
                     color = AmiroColors.TextPrimary,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -410,6 +413,13 @@ fun BrowserScreen(
                         .testTag("browser:jump-toast"),
                 )
             }
+        }
+
+        if (!isTv && !isFullscreen() && error == null) {
+            Button(
+                onClick = { topBar = !topBar; if (!topBar) focusPage() },
+                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).testTag("browser:menu"),
+            ) { Text(if (topBar) "✕" else "☰") }
         }
 
         error?.let { e ->

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
+import tv.amiro.app.ui.components.touchable
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -39,7 +40,7 @@ private fun AmiroCard(modifier: Modifier, onClick: () -> Unit, onLongClick: (() 
     Card(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier.width(TileWidth).aspectRatio(16f / 9f),
+        modifier = modifier.touchable(onClick, onLongClick).width(TileWidth).aspectRatio(16f / 9f),
         shape = CardDefaults.shape(TileShape),
         scale = CardDefaults.scale(focusedScale = 1.1f),
         border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, AmiroColors.Accent), shape = TileShape)),

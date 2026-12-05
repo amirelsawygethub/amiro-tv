@@ -32,7 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Button
+import tv.amiro.app.ui.components.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import tv.amiro.app.ui.components.DialogOption

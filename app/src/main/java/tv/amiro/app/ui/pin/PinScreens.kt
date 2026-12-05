@@ -24,7 +24,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
+import tv.amiro.app.ui.components.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import tv.amiro.app.ui.components.onBackKey

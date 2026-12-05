@@ -80,6 +80,19 @@ class BrowserSession(
         tapAt = clock()
     }
 
+    @Volatile private var lastTouch = Long.MIN_VALUE / 2
+
+    /** A finger (or the remote's synthetic tap) just touched the page. */
+    fun onPageTouch() { lastTouch = clock() }
+
+    /**
+     * The page script reports the link under a touch. Page scripts can post this message too, so it only
+     * counts right after a real touch on the view.
+     */
+    fun onPageTapHref(href: String) {
+        if (clock() - lastTouch <= TOUCH_REPORT_WINDOW_MS) onUserTap(href)
+    }
+
     private fun userChose(url: String, isRedirect: Boolean, hasGesture: Boolean): Boolean {
         val href = tapHref ?: return false
         if (isRedirect || !hasGesture || clock() - tapAt > TAP_WINDOW_MS) return false
@@ -164,6 +177,7 @@ class BrowserSession(
 
     private companion object {
         const val TAP_WINDOW_MS = 5_000L
+        const val TOUCH_REPORT_WINDOW_MS = 1_500L
         const val CRASH_LOOP_WINDOW_MS = 60_000L
     }
 }

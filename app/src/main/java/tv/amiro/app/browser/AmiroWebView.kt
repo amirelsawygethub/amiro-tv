@@ -105,6 +105,11 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
         return if (session.site.mobileLayout) def else desktopUserAgent(def)
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) session.onPageTouch()
+        return super.dispatchTouchEvent(event)
+    }
+
     fun js(script: String, result: ((String?) -> Unit)? = null) = evaluateJavascript(script) { result?.invoke(it) }
 
     /** A real tap at a point in this view's pixels, so sites see a genuine user gesture. */
@@ -119,6 +124,7 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
         val o = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return
         when (o["type"]?.jsonPrimitive?.contentOrNull) {
             "progress" -> o["played"]?.jsonPrimitive?.doubleOrNull?.let(events::onVideoProgress)
+            "tap" -> if (isMainFrame) o["href"]?.jsonPrimitive?.contentOrNull?.let(session::onPageTapHref)
             "full" -> if (isMainFrame) session.setPseudoFullscreen(o["on"]?.jsonPrimitive?.contentOrNull == "true")
             "meta" -> if (isMainFrame) session.onMeta(
                 PageMeta(

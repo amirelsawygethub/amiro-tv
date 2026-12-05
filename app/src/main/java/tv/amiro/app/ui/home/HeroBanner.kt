@@ -19,9 +19,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
+import tv.amiro.app.ui.components.Button
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
+import tv.amiro.app.ui.components.OutlinedButton
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import tv.amiro.app.ui.theme.AmiroColors

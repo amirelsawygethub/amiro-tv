@@ -174,6 +174,15 @@
     var r = current.getBoundingClientRect(), z = zoom();
     return { x: (r.left + r.width / 2 - z.ox) * z.s, y: (r.top + r.height / 2 - z.oy) * z.s, href: linkOf(current) };
   }
+  /* A finger (or the remote's tap) on a link: tell the app which link, so only that link may leave the site. */
+  if (isTop) {
+    var reportTap = function (e) {
+      if (!e.isTrusted) return;
+      var href = linkOf(e.target);
+      if (href) send({ type: 'tap', href: href });
+    };
+    document.addEventListener('pointerdown', reportTap, true);
+  }
   /** The link under a point given in view pixels (pointer mode). */
   function hrefAt(x, y) {
     var z = zoom();
