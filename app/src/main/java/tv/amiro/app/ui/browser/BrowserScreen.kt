@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -112,6 +113,7 @@ fun BrowserScreen(
     var lastMenuUp by remember { mutableStateOf(0L) }
     LaunchedEffect(controller, generation) {
         controller.webView.setOnKeyListener { v, code, event ->
+            bs.keysAtPage.value += 1
             val up = event.action == KeyEvent.ACTION_UP
             val down = event.action == KeyEvent.ACTION_DOWN
             val pointerOn = bs.pointerMode.value
@@ -202,7 +204,7 @@ fun BrowserScreen(
         if (redirectHost != null) { delay(10_000); if (!barVisible) controller.clearBlockedRedirect() }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { bs.keysAtCompose.value += 1; false }) {
         key(generation) {
             AndroidView(
                 factory = { controller.webView.also { (it.parent as? ViewGroup)?.removeView(it) } },

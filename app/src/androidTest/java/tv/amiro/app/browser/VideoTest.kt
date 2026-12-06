@@ -44,7 +44,13 @@ class VideoTest {
         val b = rule.openBrowser(nav, site)
         rule.waitUntil("video playing", 15_000) { b.query("document.getElementById('v').paused") == "false" }
         rule.press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-        rule.waitUntil("video paused", 5_000) { b.query("document.getElementById('v').paused") == "true" }
+        try {
+            rule.waitUntil("video paused", 5_000) { b.query("document.getElementById('v').paused") == "true" }
+        } catch (e: Throwable) {
+            var focus = ""
+            rule.runOnIdle { focus = b.webView.rootView.findFocus()?.javaClass?.name ?: "none" }
+            throw AssertionError("page=${b.state.keysAtPage.value} compose=${b.state.keysAtCompose.value} focus=$focus amiro=${b.query("typeof window.__amiro")}", e)
+        }
         rule.press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         rule.waitUntil("video playing again", 5_000) { b.query("document.getElementById('v').paused") == "false" }
     }
