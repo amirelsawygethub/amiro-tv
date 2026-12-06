@@ -25,12 +25,6 @@ class VideoTest {
         return out
     }
 
-    private fun focusName(b: BrowserController): String {
-        var f = ""
-        rule.runOnIdle { f = b.webView.rootView.findFocus()?.javaClass?.simpleName ?: "none" }
-        return f
-    }
-
     @Test fun elevenSecondsOfPlayback_addsContinueWatchingEntry_withOgTitle() {
         val site = testSite("video.html")
         val state = stateWith(site)
@@ -54,10 +48,6 @@ class VideoTest {
         Thread.sleep(2_000)
         assertEquals("pause holds", "true", b.query("document.getElementById('v').paused"))
         rule.press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-        try {
-            rule.waitUntil("video playing again", 5_000) { b.query("document.getElementById('v').paused") == "false" }
-        } catch (e: Throwable) {
-            throw AssertionError("keys=${b.state.keyLog.value} focus=${focusName(b)} diag=" + b.query("JSON.stringify({ev:window.__amiroEv,am:typeof window.__amiro,play:window.__amiroPlay,rs:document.getElementById('v').readyState,ended:document.getElementById('v').ended,ct:document.getElementById('v').currentTime,ua:navigator.userActivation&&navigator.userActivation.hasBeenActive})"), e)
-        }
+        rule.waitUntil("video playing again", 5_000) { b.query("document.getElementById('v').paused") == "false" }
     }
 }

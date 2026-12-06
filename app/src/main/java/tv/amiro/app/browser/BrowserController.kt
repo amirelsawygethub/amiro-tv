@@ -92,7 +92,6 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
 
     /** Dispatches a touch tap at WebView pixel coordinates. */
     fun tap(x: Float, y: Float) {
-        state.lastTap.value = x to y
         val t = android.os.SystemClock.uptimeMillis()
         listOf(android.view.MotionEvent.ACTION_DOWN to t, android.view.MotionEvent.ACTION_UP to t + 40).forEach { (action, time) ->
             val e = android.view.MotionEvent.obtain(t, time, action, x, y, 0)

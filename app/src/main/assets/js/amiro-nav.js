@@ -102,16 +102,7 @@
 
   // A paused autoplay video can be restarted by the page or the browser's autoplay logic; clearing autoplay keeps a remote pause.
   function userPause(v) { v.autoplay = false; v.removeAttribute('autoplay'); v.pause(); }
-  function userPlay(v) { window.__amiroPlay = 'called'; var p = v.play(); if (p && p.then) p.then(function () { window.__amiroPlay = 'ok:' + v.paused; }, function (e) { window.__amiroPlay = 'err:' + e; }); }
-
-  function logMedia() {
-    var vs = document.querySelectorAll('video');
-    for (var i = 0; i < vs.length; i++) if (!vs[i].__amiroLog) {
-      vs[i].__amiroLog = true;
-      ['play', 'pause', 'emptied', 'loadstart'].forEach(function (n) { vs[i].addEventListener(n, function () { window.__amiroEv = (window.__amiroEv || '') + n + '@' + Math.round(performance.now()) + ' '; }); });
-    }
-  }
-  logMedia(); setInterval(logMedia, 1000);
+  function userPlay(v) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
 
   function mainVideo() {
     var best = null, area = 0;
@@ -119,7 +110,7 @@
       var vs = d.doc.querySelectorAll('video');
       for (var i = 0; i < vs.length; i++) {
         var r = vs[i].getBoundingClientRect(), a = r.width * r.height + (vs[i].paused ? 0 : 1e9);
-        if (a > area) { area = a; best = vs[i]; }
+        if (!best || a > area) { area = a; best = vs[i]; }
       }
     });
     return best;
@@ -129,7 +120,7 @@
     move: move,
     clickPoint: clickPoint,
     ready: function () { if (!current) setCurrent(firstInView()); return !!current; },
-    togglePlay: function () { var v = mainVideo(); window.__amiroEv = (window.__amiroEv || '') + 'T' + (v ? (v.paused ? 'p' : 'r') : 'x') + '@' + Math.round(performance.now()) + ' '; if (!v) return false; if (v.paused) userPlay(v); else userPause(v); return true; },
+    togglePlay: function () { var v = mainVideo(); if (!v) return false; if (v.paused) userPlay(v); else userPause(v); return true; },
     play: function () { var v = mainVideo(); if (v) userPlay(v); return !!v; },
     pause: function () { var v = mainVideo(); if (v) userPause(v); return !!v; },
     seek: function (s) { var v = mainVideo(); if (!v) return false; v.currentTime = Math.max(0, v.currentTime + s); return true; },
