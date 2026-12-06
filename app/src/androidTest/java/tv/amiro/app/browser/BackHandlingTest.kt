@@ -28,7 +28,9 @@ class BackHandlingTest {
         val b = rule.openBrowser(nav, site)
         rule.waitUntil("page one loaded", 15_000) { b.state.pageTitle.value == "Page one" }
 
-        rule.runOnIdle { b.evaluate("document.getElementById('next').click()") }
+        // A real key press gives the navigation user activation, as on the TV; scripted clicks create skippable history.
+        rule.runOnIdle { b.evaluate("document.getElementById('next').focus()") }
+        rule.press(tv.amiro.app.ui.OK)
         rule.waitUntil("page two loaded", 15_000) { b.state.pageTitle.value == "Page two" }
 
         rule.runOnIdle { b.simulateFullscreen(View(b.context)) }
