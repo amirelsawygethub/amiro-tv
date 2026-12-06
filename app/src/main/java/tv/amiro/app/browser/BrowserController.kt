@@ -75,6 +75,13 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
     fun goBack() {
         state.error.value = null
         webView.goBack()
+        // Pages restored from the back-forward cache do not always report their title again.
+        listOf(150L, 600L, 1500L).forEach { delay -> webView.postDelayed({ refreshFromView(webView) }, delay) }
+    }
+
+    private fun refreshFromView(view: WebView) {
+        view.url?.let { state.currentUrl.value = it }
+        view.title?.takeIf { it.isNotBlank() && !it.startsWith("http") }?.let { state.pageTitle.value = it }
     }
 
     fun retry() {
@@ -185,9 +192,12 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
             onPageCommitted?.invoke()
         }
 
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            refreshFromView(view)
+        }
+
         override fun onPageFinished(view: WebView, url: String) {
-            state.currentUrl.value = url
-            view.title?.takeIf { it.isNotBlank() && !it.startsWith("http") }?.let { state.pageTitle.value = it }
+            refreshFromView(view)
             injectCosmetics(view)
             pageScripts.forEach { view.evaluateJavascript(it, null) }
         }
