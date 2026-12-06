@@ -45,11 +45,9 @@ class VideoTest {
         rule.waitUntil("video playing", 15_000) { b.query("document.getElementById('v').paused") == "false" }
         rule.press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         rule.waitUntil("video paused", 5_000) { b.query("document.getElementById('v').paused") == "true" }
+        Thread.sleep(2_000)
+        assertEquals("pause holds", "true", b.query("document.getElementById('v').paused"))
         rule.press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-        try {
-            rule.waitUntil("video playing again", 5_000) { b.query("document.getElementById('v').paused") == "false" }
-        } catch (e: Throwable) {
-            throw AssertionError("diag=" + b.query("JSON.stringify({t:window.__amiroToggles,play:window.__amiroPlay,last:window.__amiroLast,rs:document.getElementById('v').readyState,fs:!!document.fullscreenElement})") + " fs=${b.state.isFullscreen.value}", e)
-        }
+        rule.waitUntil("video playing again", 5_000) { b.query("document.getElementById('v').paused") == "false" }
     }
 }
