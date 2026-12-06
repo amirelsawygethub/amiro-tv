@@ -7,6 +7,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import tv.amiro.app.ui.AppTestHost
 import tv.amiro.app.ui.DOWN
+import tv.amiro.app.ui.LEFT
 import tv.amiro.app.ui.Navigator
 import tv.amiro.app.ui.OK
 import tv.amiro.app.ui.RIGHT
@@ -37,7 +38,10 @@ class RemoteNavTest {
         rule.waitUntil("pointer page loaded", 15_000) { b.state.pageTitle.value == "Pointer" }
         rule.runOnIdle { b.state.pointerMode.value = true }
         rule.waitForIdle()
-        rule.press(OK) // cursor starts in the middle of the page, over the button
+        rule.press(RIGHT) // cursor starts in the middle of the page; nudge it and back, still over the button
+        rule.press(LEFT)
+        rule.waitUntil("pointer shown", 5_000) { b.state.pointerX.value > 0 }
+        rule.press(OK)
         rule.waitUntil("button clicked", 10_000) { b.state.pageTitle.value == "Clicked" }
     }
 }
