@@ -5,7 +5,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,7 +24,7 @@ class EditSiteTest {
         rule.setContent { AppTestHost(state, nav) }
         rule.runOnIdle { nav.go(Screen.EditSite(null)) }
         rule.onNodeWithTag("edit:address").performTextInput(" OK.RU/video ")
-        rule.onNodeWithTag("edit:save").performClick()
+        rule.onNodeWithTag("edit:save").tvClick()
         rule.waitForIdle()
         val added = state.value.sites.last()
         assertEquals(3, state.value.sites.size)
@@ -40,7 +39,7 @@ class EditSiteTest {
         rule.setContent { AppTestHost(state, nav) }
         rule.runOnIdle { nav.go(Screen.EditSite(null)) }
         rule.onNodeWithTag("edit:address").performTextInput("x")
-        rule.onNodeWithTag("edit:save").performClick()
+        rule.onNodeWithTag("edit:save").tvClick()
         rule.onNodeWithText("Enter a web address like cno.to").assertIsDisplayed()
         assertEquals(2, state.value.sites.size)
         assertEquals(Screen.EditSite(null), nav.current.value)
@@ -53,7 +52,7 @@ class EditSiteTest {
         rule.runOnIdle { nav.go(Screen.EditSite("cno")) }
         rule.onNodeWithTag("edit:name").performTextClearance()
         rule.onNodeWithTag("edit:name").performTextInput("Cinema")
-        rule.onNodeWithTag("edit:save").performClick()
+        rule.onNodeWithTag("edit:save").tvClick()
         rule.waitForIdle()
         assertEquals("Cinema", state.value.sites.first { it.id == "cno" }.name)
         assertEquals(2, state.value.sites.size)

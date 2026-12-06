@@ -5,7 +5,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -19,7 +18,7 @@ import tv.amiro.core.security.hashPin
 class PinTest {
     @get:Rule val rule = createComposeRule()
 
-    private fun enter(pin: String) = pin.forEach { rule.onNodeWithTag("pin:$it").performClick() }
+    private fun enter(pin: String) = pin.forEach { rule.onNodeWithTag("pin:$it").tvClick() }
 
     @Test fun pinSet_settingsAsksForPin_wrongRefused_rightOpens() {
         val hash = hashPin("1234")
@@ -41,7 +40,7 @@ class PinTest {
         val nav = Navigator()
         rule.setContent { AppTestHost(state, nav) }
         rule.runOnIdle { nav.go(Screen.Settings) }
-        rule.onNodeWithTag("settings:pin").performClick()
+        rule.onNodeWithTag("settings:pin").tvClick()
         enter("1234")
         enter("5678")
         rule.onNodeWithText("PINs do not match. Try again.").assertIsDisplayed()

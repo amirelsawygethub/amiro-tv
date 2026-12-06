@@ -104,7 +104,7 @@ fun HomeScreen(
             Text("AMIRO", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black)
             Text(" TV", color = MaterialTheme.colorScheme.primary, fontSize = 28.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.weight(1f))
-            Button(onClick = { nav.go(Screen.Settings) }, modifier = Modifier.testTag("home:settings")) { Text("Settings") }
+            Button(onClick = { nav.goGuarded(Screen.Settings, state.settings.pinHash) }, modifier = Modifier.testTag("home:settings")) { Text("Settings") }
         }
 
         if (featured != null) {
@@ -141,14 +141,17 @@ fun HomeScreen(
                     title = s.name, imageUrl = s.logoUrl, tag = key, focusRequester = req(key),
                     onFocused = { lastFocused = key },
                     onClick = { nav.go(Screen.Browser(s.id, s.url)) },
-                    onOptions = { options = Options.ForSite(s) },
+                    onOptions = {
+                        if (nav.isUnlocked(state.settings.pinHash)) options = Options.ForSite(s)
+                        else nav.go(Screen.PinGate(Screen.Home))
+                    },
                     alwaysShowTitle = true,
                 )
             }
             Tile(
                 title = "+ Add site", imageUrl = null, tag = ADD_KEY, focusRequester = req(ADD_KEY),
                 onFocused = { lastFocused = ADD_KEY },
-                onClick = { nav.go(Screen.EditSite(null)) },
+                onClick = { nav.goGuarded(Screen.EditSite(null), state.settings.pinHash) },
                 onOptions = null,
                 alwaysShowTitle = true,
             )
@@ -175,7 +178,7 @@ fun HomeScreen(
             title = o.site.name,
             vertical = true,
             actions = listOf(
-                DialogAction("Edit") { options = null; nav.go(Screen.EditSite(o.site.id)) },
+                DialogAction("Edit") { options = null; nav.goGuarded(Screen.EditSite(o.site.id), state.settings.pinHash) },
                 DialogAction("Move left") { onUpdate { it.moveSite(o.site.id, -1) }; closeDialogs(siteKey(o.site.id)) },
                 DialogAction("Move right") { onUpdate { it.moveSite(o.site.id, 1) }; closeDialogs(siteKey(o.site.id)) },
                 DialogAction("Remove") { options = null; confirmRemove = o },

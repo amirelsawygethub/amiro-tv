@@ -5,7 +5,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -35,8 +34,10 @@ class HomeFocusTest {
         rule.press(RIGHT)
         rule.onNodeWithTag("tile:site:okru").assertIsFocused()
         rule.press(MENU)
-        rule.onNodeWithText("Remove").performClick()
-        rule.onNodeWithText("Yes, remove").performClick()
+        rule.press(DOWN); rule.press(DOWN); rule.press(DOWN) // Edit, Move left, Move right, Remove
+        rule.press(OK)
+        rule.onNodeWithText("Yes, remove").assertIsFocused()
+        rule.press(OK)
         rule.waitForIdle()
         assertEquals(listOf("cno", "x"), state.value.sites.map { it.id })
         rule.onNodeWithTag("tile:site:x").assertIsFocused()
@@ -48,8 +49,10 @@ class HomeFocusTest {
         rule.press(RIGHT); rule.press(RIGHT)
         rule.onNodeWithTag("tile:site:x").assertIsFocused()
         rule.press(MENU)
-        rule.onNodeWithText("Remove").performClick()
-        rule.onNodeWithText("Yes, remove").performClick()
+        rule.press(DOWN); rule.press(DOWN); rule.press(DOWN) // Edit, Move left, Move right, Remove
+        rule.press(OK)
+        rule.onNodeWithText("Yes, remove").assertIsFocused()
+        rule.press(OK)
         rule.waitForIdle()
         rule.onNodeWithTag("tile:site:okru").assertIsFocused()
     }
