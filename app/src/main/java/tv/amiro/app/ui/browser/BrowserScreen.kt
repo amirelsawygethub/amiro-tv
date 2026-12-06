@@ -109,62 +109,75 @@ fun BrowserScreen(
         }
     }
 
-    // Remote keys while the page has focus: link jumping or pointer, OK, media keys, Menu (bar / pointer), Back.
+    // Remote keys. Compose sees key events before an embedded WebView does, so all remote handling lives here.
     var lastMenuUp by remember { mutableStateOf(0L) }
-    LaunchedEffect(controller, generation) {
-        controller.webView.setOnKeyListener { v, code, event ->
-            bs.keysAtPage.value += 1
-            val up = event.action == KeyEvent.ACTION_UP
-            val down = event.action == KeyEvent.ACTION_DOWN
-            val pointerOn = bs.pointerMode.value
-            when (code) {
-                KeyEvent.KEYCODE_MENU -> {
-                    if (up) {
-                        val now = event.eventTime
-                        if (now - lastMenuUp < 600) {
-                            bs.pointerMode.value = !bs.pointerMode.value
-                            barVisible = false
-                            lastMenuUp = 0
-                        } else {
-                            barVisible = !barVisible
-                            lastMenuUp = now
-                        }
-                    }
-                    true
+    fun handleKey(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        val up = event.action == KeyEvent.ACTION_UP
+        val down = event.action == KeyEvent.ACTION_DOWN
+        if (code == KeyEvent.KEYCODE_MENU && !fullscreen && bs.error.value == null) {
+            if (up) {
+                val now = event.eventTime
+                if (now - lastMenuUp < 600) {
+                    bs.pointerMode.value = !bs.pointerMode.value
+                    barVisible = false
+                    lastMenuUp = 0
+                } else {
+                    barVisible = !barVisible
+                    lastMenuUp = now
                 }
-                KeyEvent.KEYCODE_BACK -> {
-                    if (up) backDispatcher?.onBackPressed()
-                    true
-                }
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (down) controller.media("togglePlay()"); true }
-                KeyEvent.KEYCODE_MEDIA_PLAY -> { if (down) controller.media("play()"); true }
-                KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (down) controller.media("pause()"); true }
-                KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down) controller.media("seek(-30)"); true }
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (down) controller.media("seek(30)"); true }
+            }
+            return true
+        }
+        if (barVisible || bs.error.value != null) return false // top bar or error panel buttons take the keys
+        if (code == KeyEvent.KEYCODE_BACK) {
+            if (up) backDispatcher?.onBackPressed()
+            return true
+        }
+        when (code) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (down) controller.media("togglePlay()"); return true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (down) controller.media("play()"); return true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (down) controller.media("pause()"); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down) controller.media("seek(-30)"); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (down) controller.media("seek(30)"); return true }
+        }
+        if (fullscreen) {
+            return when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> { if (down) controller.media("seek(-10)"); true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) controller.media("seek(10)"); true }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (up) {
-                        if (pointerOn) controller.tap(bs.pointerX.value, bs.pointerY.value) else controller.clickFocused()
-                    }
-                    true
+                    if (down) controller.media("togglePlay()"); true
                 }
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (down) {
-                        if (pointerOn) {
-                            movePointer(controller, code, event.repeatCount, v.width, v.height, v.resources.displayMetrics.density)
-                        } else {
-                            val dir = when (code) {
-                                KeyEvent.KEYCODE_DPAD_UP -> "up"
-                                KeyEvent.KEYCODE_DPAD_DOWN -> "down"
-                                KeyEvent.KEYCODE_DPAD_LEFT -> "left"
-                                else -> "right"
-                            }
-                            controller.move(dir) { moved -> if (!moved && dir == "up") barVisible = true }
-                        }
-                    }
-                    true
-                }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> true
                 else -> false
             }
+        }
+        val pointerOn = bs.pointerMode.value
+        return when (code) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (up) {
+                    if (pointerOn) controller.tap(bs.pointerX.value, bs.pointerY.value) else controller.clickFocused()
+                }
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (down) {
+                    val v = controller.webView
+                    if (pointerOn) {
+                        movePointer(controller, code, event.repeatCount, v.width, v.height, v.resources.displayMetrics.density)
+                    } else {
+                        val dir = when (code) {
+                            KeyEvent.KEYCODE_DPAD_UP -> "up"
+                            KeyEvent.KEYCODE_DPAD_DOWN -> "down"
+                            KeyEvent.KEYCODE_DPAD_LEFT -> "left"
+                            else -> "right"
+                        }
+                        controller.move(dir) { moved -> if (!moved && dir == "up") barVisible = true }
+                    }
+                }
+                true
+            }
+            else -> false
         }
     }
     val pointerX by bs.pointerX.collectAsState()
@@ -204,7 +217,7 @@ fun BrowserScreen(
         if (redirectHost != null) { delay(10_000); if (!barVisible) controller.clearBlockedRedirect() }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { bs.keysAtCompose.value += 1; false }) {
+    Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { handleKey(it.nativeKeyEvent) }) {
         key(generation) {
             AndroidView(
                 factory = { controller.webView.also { (it.parent as? ViewGroup)?.removeView(it) } },
@@ -264,22 +277,6 @@ fun BrowserScreen(
                             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                             (view.parent as? ViewGroup)?.removeView(view)
                             addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-                            setOnKeyListener { _, code, event ->
-                                val down = event.action == KeyEvent.ACTION_DOWN
-                                when (code) {
-                                    KeyEvent.KEYCODE_BACK -> { if (!down) backDispatcher?.onBackPressed(); true }
-                                    KeyEvent.KEYCODE_DPAD_LEFT -> { if (down) controller.media("seek(-10)"); true }
-                                    KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) controller.media("seek(10)"); true }
-                                    KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down) controller.media("seek(-30)"); true }
-                                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (down) controller.media("seek(30)"); true }
-                                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                                        if (down) controller.media("togglePlay()"); true
-                                    }
-                                    KeyEvent.KEYCODE_MEDIA_PLAY -> { if (down) controller.media("play()"); true }
-                                    KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (down) controller.media("pause()"); true }
-                                    else -> false
-                                }
-                            }
                             fullscreenHost = this
                             post { requestFocus() }
                         }
