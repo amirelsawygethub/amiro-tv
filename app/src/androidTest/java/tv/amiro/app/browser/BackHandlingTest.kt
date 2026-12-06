@@ -1,9 +1,6 @@
 package tv.amiro.app.browser
 
-import android.os.SystemClock
-import android.view.MotionEvent
 import android.view.View
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -22,20 +19,6 @@ import tv.amiro.app.ui.press
 
 @RunWith(AndroidJUnit4::class)
 class BackHandlingTest {
-    /** Real tap in the middle of [view] (page1's link covers the whole page). */
-    private fun tapCenter(view: View) {
-        val loc = IntArray(2)
-        rule.runOnIdle { view.getLocationOnScreen(loc) }
-        val x = loc[0] + view.width / 2f
-        val y = loc[1] + view.height / 2f
-        val t = SystemClock.uptimeMillis()
-        val inst = InstrumentationRegistry.getInstrumentation()
-        inst.sendPointerSync(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0))
-        inst.sendPointerSync(MotionEvent.obtain(t, t + 50, MotionEvent.ACTION_UP, x, y, 0))
-    }
-
-    @get:Rule val rule = createComposeRule()
-
     @Test fun back_leavesFullscreen_thenGoesBackInHistory_thenHome_thenExitPrompt() {
         val site = testSite("page1.html")
         val nav = Navigator()
@@ -44,7 +27,8 @@ class BackHandlingTest {
         rule.waitUntil("page one loaded", 15_000) { b.state.pageTitle.value == "Page one" }
 
         // A real key press gives the navigation user activation, as on the TV; scripted clicks create skippable history.
-        tapCenter(b.webView)
+        // App-initiated loads create normal history; Chromium marks script-initiated entries without user activation as skippable.
+        rule.runOnIdle { b.load(TEST_BASE + "page2.html") }
         rule.waitUntil("page two loaded", 15_000) { b.state.pageTitle.value == "Page two" }
 
         rule.runOnIdle { b.simulateFullscreen(View(b.context)) }
