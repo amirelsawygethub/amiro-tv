@@ -49,7 +49,7 @@ class VideoTest {
         try {
             rule.waitUntil("video playing again", 5_000) { b.query("document.getElementById('v').paused") == "false" }
         } catch (e: Throwable) {
-            throw AssertionError("diag=" + b.query("JSON.stringify({t:window.__amiroToggles,err:window.__amiroPlayError,rs:document.getElementById('v').readyState,fs:!!document.fullscreenElement})") + " fs=${b.state.isFullscreen.value}", e)
+            throw AssertionError("diag=" + b.query("JSON.stringify({t:window.__amiroToggles,play:window.__amiroPlay,last:window.__amiroLast,rs:document.getElementById('v').readyState,fs:!!document.fullscreenElement})") + " fs=${b.state.isFullscreen.value}", e)
         }
     }
 }

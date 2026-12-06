@@ -116,7 +116,7 @@
     move: move,
     clickPoint: clickPoint,
     ready: function () { if (!current) setCurrent(firstInView()); return !!current; },
-    togglePlay: function () { window.__amiroToggles = (window.__amiroToggles || 0) + 1; var v = mainVideo(); if (!v) return false; if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function (e) { window.__amiroPlayError = String(e); }); } else v.pause(); return true; },
+    togglePlay: function () { window.__amiroToggles = (window.__amiroToggles || 0) + 1; var v = mainVideo(); if (!v) return false; var was = v.paused; if (v.paused) { var p = v.play(); window.__amiroPlay = 'pending'; if (p && p.then) p.then(function () { window.__amiroPlay = 'ok:' + v.paused; }, function (e) { window.__amiroPlay = 'err:' + e; }); } else v.pause(); window.__amiroLast = was + '->' + v.paused + ' n=' + document.querySelectorAll('video').length + ' cur=' + (v.currentSrc || '').slice(-12); return true; },
     play: function () { var v = mainVideo(); if (v) v.play(); return !!v; },
     pause: function () { var v = mainVideo(); if (v) v.pause(); return !!v; },
     seek: function (s) { var v = mainVideo(); if (!v) return false; v.currentTime = Math.max(0, v.currentTime + s); return true; },
