@@ -26,24 +26,24 @@ class BackHandlingTest {
         val nav = Navigator()
         rule.setContent { AppTestHost(stateWith(site), nav) }
         val b = rule.openBrowser(nav, site)
-        rule.waitUntil(15_000) { b.state.pageTitle.value == "Page one" }
+        rule.waitUntil("page one loaded", 15_000) { b.state.pageTitle.value == "Page one" }
 
         rule.runOnIdle { b.evaluate("document.getElementById('next').click()") }
-        rule.waitUntil(15_000) { b.state.pageTitle.value == "Page two" }
+        rule.waitUntil("page two loaded", 15_000) { b.state.pageTitle.value == "Page two" }
 
         rule.runOnIdle { b.simulateFullscreen(View(b.context)) }
-        rule.waitUntil(5_000) { b.state.isFullscreen.value }
+        rule.waitUntil("fullscreen entered", 5_000) { b.state.isFullscreen.value }
 
         rule.press(BACK)
-        rule.waitUntil(5_000) { !b.state.isFullscreen.value }
+        rule.waitUntil("fullscreen left", 5_000) { !b.state.isFullscreen.value }
         assertEquals("Page two", b.state.pageTitle.value)
 
         rule.press(BACK)
-        rule.waitUntil(15_000) { b.state.pageTitle.value == "Page one" }
+        rule.waitUntil("back to page one", 15_000) { b.state.pageTitle.value == "Page one" }
         assertTrue(nav.current.value is Screen.Browser)
 
         rule.press(BACK)
-        rule.waitUntil(5_000) { nav.current.value == Screen.Home }
+        rule.waitUntil("returned home", 5_000) { nav.current.value == Screen.Home }
 
         rule.press(BACK)
         rule.onNodeWithText("Exit Amiro TV?").assertIsDisplayed()

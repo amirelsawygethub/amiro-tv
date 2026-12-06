@@ -4,6 +4,7 @@ import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +62,7 @@ fun BrowserScreen(
     configure: (BrowserController) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val site = state.sites.firstOrNull { it.id == screen.siteId }
         ?: Site(screen.siteId, hostOf(screen.url) ?: screen.url, screen.url)
     val controller = remember(screen.siteId) {
@@ -106,10 +108,18 @@ fun BrowserScreen(
     // Menu toggles the top bar; handled on the WebView because it owns key focus while browsing.
     LaunchedEffect(controller, generation) {
         controller.webView.setOnKeyListener { _, code, event ->
-            if (code == KeyEvent.KEYCODE_MENU) {
-                if (event.action == KeyEvent.ACTION_UP) barVisible = !barVisible
-                true
-            } else false
+            when (code) {
+                KeyEvent.KEYCODE_MENU -> {
+                    if (event.action == KeyEvent.ACTION_UP) barVisible = !barVisible
+                    true
+                }
+                // Route Back to the app's Back order even if the page would swallow it.
+                KeyEvent.KEYCODE_BACK -> {
+                    if (event.action == KeyEvent.ACTION_UP) backDispatcher?.onBackPressed()
+                    true
+                }
+                else -> false
+            }
         }
     }
     LaunchedEffect(barVisible) {
