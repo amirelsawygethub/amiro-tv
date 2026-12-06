@@ -57,7 +57,7 @@ class VideoTest {
         try {
             rule.waitUntil("video playing again", 5_000) { b.query("document.getElementById('v').paused") == "false" }
         } catch (e: Throwable) {
-            throw AssertionError("keys=${b.state.keyLog.value} focus=${focusName(b)} diag=" + b.query("JSON.stringify({am:typeof window.__amiro,play:window.__amiroPlay,rs:document.getElementById('v').readyState,ended:document.getElementById('v').ended,ct:document.getElementById('v').currentTime,ua:navigator.userActivation&&navigator.userActivation.hasBeenActive})"), e)
+            throw AssertionError("keys=${b.state.keyLog.value} focus=${focusName(b)} diag=" + b.query("JSON.stringify({ev:window.__amiroEv,am:typeof window.__amiro,play:window.__amiroPlay,rs:document.getElementById('v').readyState,ended:document.getElementById('v').ended,ct:document.getElementById('v').currentTime,ua:navigator.userActivation&&navigator.userActivation.hasBeenActive})"), e)
         }
     }
 }
