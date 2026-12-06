@@ -1,0 +1,34 @@
+! Amiro popup and redirect list: ad networks known for popunders, forced redirects and fake download buttons.
+! Applied at every ad-blocking level, including Relaxed.
+||popads.net^
+||popcash.net^
+||propellerads.com^
+||propellerclick.com^
+||onclickads.net^
+||onclkds.com^
+||adsterra.com^
+||adsterratools.com^
+||a-ads.com^
+||exoclick.com^
+||exosrv.com^
+||juicyads.com^
+||clickadu.com^
+||hilltopads.net^
+||hilltopads.com^
+||adcash.com^
+||admaven.com^
+||ad-maven.com^
+||trafficjunky.net^
+||trafficstars.com^
+||tsyndicate.com^
+||realsrv.com^
+||richpush.co^
+||pushwhy.com^
+||push-notification.com^
+||popmyads.com^
+||clickaine.com^
+||galaksion.com^
+||monetag.com^
+||mondiad.com^
+||dtscout.com^
+||dtscdn.com^
