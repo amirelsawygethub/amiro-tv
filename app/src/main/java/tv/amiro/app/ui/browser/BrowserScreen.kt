@@ -113,6 +113,7 @@ fun BrowserScreen(
     var lastMenuUp by remember { mutableStateOf(0L) }
     fun handleKey(event: KeyEvent): Boolean {
         val code = event.keyCode
+        if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) bs.keyLog.value += "${event.action}" + (if (barVisible) "b" else "") + (if (fullscreen) "f" else "") + (if (bs.error.value != null) "e" else "") + ","
         val up = event.action == KeyEvent.ACTION_UP
         val down = event.action == KeyEvent.ACTION_DOWN
         if (code == KeyEvent.KEYCODE_MENU && !fullscreen && bs.error.value == null) {

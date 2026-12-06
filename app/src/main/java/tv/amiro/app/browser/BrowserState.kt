@@ -27,6 +27,8 @@ class BrowserState {
     val playedSeconds = MutableStateFlow(0)
     /** Last synthesized tap, for diagnostics. */
     val lastTap = MutableStateFlow<Pair<Float, Float>?>(null)
+    /** Diagnostics: remote keys handled by the browser screen. */
+    val keyLog = MutableStateFlow("")
     /** Bumped when the WebView is recreated after a renderer crash. */
     val webViewGeneration = MutableStateFlow(0)
 }
