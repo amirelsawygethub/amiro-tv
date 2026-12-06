@@ -1,0 +1,52 @@
+package tv.amiro.app.browser
+
+import android.view.View
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import tv.amiro.app.ui.AppTestHost
+import tv.amiro.app.ui.BACK
+import tv.amiro.app.ui.Navigator
+import tv.amiro.app.ui.Screen
+import tv.amiro.app.ui.press
+
+@RunWith(AndroidJUnit4::class)
+class BackHandlingTest {
+    @get:Rule val rule = createComposeRule()
+
+    @Test fun back_leavesFullscreen_thenGoesBackInHistory_thenHome_thenExitPrompt() {
+        val site = testSite("page1.html")
+        val nav = Navigator()
+        rule.setContent { AppTestHost(stateWith(site), nav) }
+        val b = rule.openBrowser(nav, site)
+        rule.waitUntil(15_000) { b.state.pageTitle.value == "Page one" }
+
+        rule.runOnIdle { b.evaluate("document.getElementById('next').click()") }
+        rule.waitUntil(15_000) { b.state.pageTitle.value == "Page two" }
+
+        rule.runOnIdle { b.simulateFullscreen(View(b.context)) }
+        rule.waitUntil(5_000) { b.state.isFullscreen.value }
+
+        rule.press(BACK)
+        rule.waitUntil(5_000) { !b.state.isFullscreen.value }
+        assertEquals("Page two", b.state.pageTitle.value)
+
+        rule.press(BACK)
+        rule.waitUntil(15_000) { b.state.pageTitle.value == "Page one" }
+        assertTrue(nav.current.value is Screen.Browser)
+
+        rule.press(BACK)
+        rule.waitUntil(5_000) { nav.current.value == Screen.Home }
+
+        rule.press(BACK)
+        rule.onNodeWithText("Exit Amiro TV?").assertIsDisplayed()
+        assertFalse(nav.current.value is Screen.Browser)
+    }
+}
