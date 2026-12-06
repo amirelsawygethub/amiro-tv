@@ -16,5 +16,6 @@ class AmiroApp : Application() {
         super.onCreate()
         repository = AppRepository(File(filesDir, "state.json"), appScope)
         FilterProvider.init(this)
+        tv.amiro.app.filters.FilterUpdateWorker.schedule(this)
     }
 }

@@ -25,6 +25,10 @@ class MainActivity : ComponentActivity() {
                     onUpdate = repository::update,
                     onExit = { finish() },
                     versionName = versionName,
+                    onUpdateFilters = {
+                        tv.amiro.app.filters.FilterUpdateWorker.runNow(this)
+                        android.widget.Toast.makeText(this, "Updating ad-block lists…", android.widget.Toast.LENGTH_SHORT).show()
+                    },
                 )
             }
         }

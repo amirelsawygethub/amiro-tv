@@ -18,6 +18,7 @@ class FilterEngine private constructor(
     private val genericCosmetic: List<CosmeticRule>,
     private val specificCosmetic: Map<String, List<CosmeticRule>>,
     val networkRuleCount: Int,
+    val cosmeticRuleCount: Int = 0,
 ) {
     fun shouldBlock(url: String, pageUrl: String, type: ResourceType): Boolean {
         val lower = url.lowercase()
@@ -89,7 +90,7 @@ class FilterEngine private constructor(
         private const val MIN_TOKEN = 3
         private const val CHUNK = 500
 
-        val EMPTY = FilterEngine(emptyMap(), emptyMap(), emptyList(), emptyList(), emptyMap(), 0)
+        val EMPTY = FilterEngine(emptyMap(), emptyMap(), emptyList(), emptyList(), emptyMap(), 0, 0)
 
         private fun isTokenChar(c: Char) = c in 'a'..'z' || c in '0'..'9' || c == '%'
 
@@ -100,6 +101,7 @@ class FilterEngine private constructor(
             val generic = ArrayList<CosmeticRule>()
             val specific = HashMap<String, MutableList<CosmeticRule>>()
             var count = 0
+            var cosmetic = 0
             for (list in lists) for (line in list) {
                 when (val r = runCatching { FilterParser.parse(line) }.getOrNull()) {
                     is NetworkRule -> {
@@ -110,12 +112,13 @@ class FilterEngine private constructor(
                         if (token != null) byToken.getOrPut(token) { ArrayList(1) }.add(r) else fallback.add(r)
                     }
                     is CosmeticRule -> {
+                        cosmetic++
                         if (r.include.isEmpty()) generic.add(r)
                         else r.include.forEach { specific.getOrPut(it) { ArrayList(1) }.add(r) }
                     }
                 }
             }
-            return FilterEngine(byHost, byToken, fallback, generic, specific, count)
+            return FilterEngine(byHost, byToken, fallback, generic, specific, count, cosmetic)
         }
 
         /** The anchored host of a `||host^` or `||host/` rule, if it is a complete host. */
