@@ -42,6 +42,18 @@ class RemoteNavTest {
         rule.press(LEFT)
         rule.waitUntil("pointer shown", 5_000) { b.state.pointerX.value > 0 }
         rule.press(OK)
-        rule.waitUntil("button clicked", 10_000) { b.state.pageTitle.value == "Clicked" }
+        try {
+            rule.waitUntil("button clicked", 10_000) { b.state.pageTitle.value == "Clicked" }
+        } catch (e: Throwable) {
+            var size = ""
+            rule.runOnIdle { size = "${b.webView.width}x${b.webView.height}" }
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var js = ""
+            rule.runOnIdle {
+                b.webView.evaluateJavascript("JSON.stringify({w:innerWidth,h:innerHeight,dpr:devicePixelRatio,s:visualViewport.scale,el:(document.elementFromPoint(innerWidth/2,innerHeight/2)||{}).id})") { js = it; latch.countDown() }
+            }
+            latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            throw AssertionError("tap=${b.state.lastTap.value} view=$size page=$js ptr=${b.state.pointerX.value},${b.state.pointerY.value}", e)
+        }
     }
 }

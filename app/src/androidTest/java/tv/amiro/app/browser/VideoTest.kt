@@ -46,6 +46,10 @@ class VideoTest {
         rule.press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         rule.waitUntil("video paused", 5_000) { b.query("document.getElementById('v').paused") == "true" }
         rule.press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-        rule.waitUntil("video playing again", 5_000) { b.query("document.getElementById('v').paused") == "false" }
+        try {
+            rule.waitUntil("video playing again", 5_000) { b.query("document.getElementById('v').paused") == "false" }
+        } catch (e: Throwable) {
+            throw AssertionError("diag=" + b.query("JSON.stringify({t:window.__amiroToggles,err:window.__amiroPlayError,rs:document.getElementById('v').readyState,fs:!!document.fullscreenElement})") + " fs=${b.state.isFullscreen.value}", e)
+        }
     }
 }

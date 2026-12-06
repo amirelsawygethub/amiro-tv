@@ -25,6 +25,8 @@ class BrowserState {
     val metaTitle = MutableStateFlow<String?>(null)
     /** Seconds of playback reported by the page (in steps of 5). */
     val playedSeconds = MutableStateFlow(0)
+    /** Last synthesized tap, for diagnostics. */
+    val lastTap = MutableStateFlow<Pair<Float, Float>?>(null)
     /** Bumped when the WebView is recreated after a renderer crash. */
     val webViewGeneration = MutableStateFlow(0)
 }
