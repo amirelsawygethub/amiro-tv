@@ -1,3 +1,6 @@
+import java.io.File
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -46,10 +49,10 @@ val downloadFilterLists by tasks.registering {
         dir.mkdirs()
         if (skip) return@doLast
         filterLists.forEach { (name, url) ->
-            val text = java.net.URI(url).toURL().openStream().use { it.readBytes().toString(Charsets.UTF_8) }
+            val text = URI(url).toURL().openStream().use { it.readBytes().toString(Charsets.UTF_8) }
             val lines = text.lineSequence().count { it.isNotBlank() && !it.startsWith("!") }
             if (lines < 1000 || text.trimStart().startsWith("<")) throw GradleException("Filter list $name from $url looks wrong ($lines rules)")
-            java.io.File(dir, name).writeText(text)
+            File(dir, name).writeText(text)
         }
     }
 }
