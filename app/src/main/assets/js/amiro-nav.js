@@ -102,7 +102,7 @@
 
   // A paused autoplay video can be restarted by the page or the browser's autoplay logic; clearing autoplay keeps a remote pause.
   function userPause(v) { v.autoplay = false; v.removeAttribute('autoplay'); v.pause(); }
-  function userPlay(v) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+  function userPlay(v) { window.__amiroPlay = 'called'; var p = v.play(); if (p && p.then) p.then(function () { window.__amiroPlay = 'ok:' + v.paused; }, function (e) { window.__amiroPlay = 'err:' + e; }); }
 
   function mainVideo() {
     var best = null, area = 0;
