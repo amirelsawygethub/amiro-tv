@@ -38,8 +38,16 @@ class BackHandlingTest {
         rule.waitUntil("fullscreen left", 5_000) { !b.state.isFullscreen.value }
         assertEquals("Page two", b.state.pageTitle.value)
 
+        var before = ""
+        rule.runOnIdle { before = "canGoBack=${b.canGoBack()} url=${b.currentUrl()} focus=${b.webView.rootView.findFocus()?.javaClass?.simpleName}" }
         rule.press(BACK)
-        rule.waitUntil("back to page one", 15_000) { b.state.pageTitle.value == "Page one" }
+        try {
+            rule.waitUntil("back to page one", 15_000) { b.state.pageTitle.value == "Page one" }
+        } catch (e: Throwable) {
+            var after = ""
+            rule.runOnIdle { after = "nav=${nav.current.value} url=${b.currentUrl()} title=${b.state.pageTitle.value} error=${b.state.error.value} fs=${b.state.isFullscreen.value}" }
+            throw AssertionError("before[$before] after[$after]", e)
+        }
         assertTrue(nav.current.value is Screen.Browser)
 
         rule.press(BACK)
