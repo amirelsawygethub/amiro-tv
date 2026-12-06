@@ -59,6 +59,46 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
     private fun newWebView(): WebView = createAmiroWebView(context, site.mobileLayout).also {
         it.webViewClient = AmiroWebViewClient()
         it.webChromeClient = AmiroChromeClient()
+        it.addJavascriptInterface(AmiroJsBridge(state), "AmiroBridge")
+    }
+
+    init {
+        pageScripts = listOf("js/amiro-nav.js", "js/amiro-video.js").mapNotNull { name ->
+            runCatching { context.assets.open(name).bufferedReader().use { it.readText() } }.getOrNull()
+        }
+    }
+
+    private fun runPageScripts(view: WebView) {
+        pageScripts.forEach { view.evaluateJavascript(it, null) }
+        view.evaluateJavascript("window.__amiro && window.__amiro.ready()") { state.navReady.value = it == "true" }
+    }
+
+    /** Moves the page focus ring; [onResult] gets false when nothing lies in that direction. */
+    fun move(dir: String, onResult: (Boolean) -> Unit = {}) {
+        webView.evaluateJavascript("window.__amiro ? window.__amiro.move('$dir') : false") { onResult(it == "true") }
+    }
+
+    /** Clicks the focused element with a real tap so the page sees genuine user input. */
+    fun clickFocused() {
+        webView.evaluateJavascript("window.__amiro ? JSON.stringify(window.__amiro.clickPoint()) : null") { raw ->
+            val pt = raw?.trim('"')?.removePrefix("[")?.removeSuffix("]")?.split(',')?.mapNotNull { it.trim().toFloatOrNull() }
+            if (pt != null && pt.size == 2) tap(pt[0], pt[1])
+        }
+    }
+
+    fun media(command: String) {
+        webView.evaluateJavascript("window.__amiro && window.__amiro.$command", null)
+    }
+
+    /** Dispatches a touch tap at WebView pixel coordinates. */
+    fun tap(x: Float, y: Float) {
+        val t = android.os.SystemClock.uptimeMillis()
+        listOf(android.view.MotionEvent.ACTION_DOWN to t, android.view.MotionEvent.ACTION_UP to t + 40).forEach { (action, time) ->
+            val e = android.view.MotionEvent.obtain(t, time, action, x, y, 0)
+            e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            webView.dispatchTouchEvent(e)
+            e.recycle()
+        }
     }
 
     fun load(url: String) {
@@ -181,6 +221,9 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             pageUrlForFilters = url
+            state.navReady.value = false
+            state.metaTitle.value = null
+            state.playedSeconds.value = 0
             state.blockedCount.value = 0
             state.currentUrl.value = url
             state.pageImage.value = null
@@ -188,7 +231,7 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
 
         override fun onPageCommitVisible(view: WebView, url: String) {
             injectCosmetics(view)
-            pageScripts.forEach { view.evaluateJavascript(it, null) }
+            runPageScripts(view)
             onPageCommitted?.invoke()
         }
 
@@ -199,7 +242,7 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
         override fun onPageFinished(view: WebView, url: String) {
             refreshFromView(view)
             injectCosmetics(view)
-            pageScripts.forEach { view.evaluateJavascript(it, null) }
+            runPageScripts(view)
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

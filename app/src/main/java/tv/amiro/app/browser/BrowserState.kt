@@ -16,6 +16,15 @@ class BrowserState {
     val pageImage = MutableStateFlow<String?>(null)
     val currentUrl = MutableStateFlow<String?>(null)
     val pointerMode = MutableStateFlow(false)
+    /** Pointer position in WebView pixels; negative until first shown. */
+    val pointerX = MutableStateFlow(-1f)
+    val pointerY = MutableStateFlow(-1f)
+    /** True once the page's remote-navigation script has focused an element. */
+    val navReady = MutableStateFlow(false)
+    /** og:title (or document title) reported by the page, for Continue Watching. */
+    val metaTitle = MutableStateFlow<String?>(null)
+    /** Seconds of playback reported by the page (in steps of 5). */
+    val playedSeconds = MutableStateFlow(0)
     /** Bumped when the WebView is recreated after a renderer crash. */
     val webViewGeneration = MutableStateFlow(0)
 }
