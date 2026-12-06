@@ -19,6 +19,8 @@ import tv.amiro.app.ui.press
 
 @RunWith(AndroidJUnit4::class)
 class BackHandlingTest {
+    @get:Rule val rule = createComposeRule()
+
     @Test fun back_leavesFullscreen_thenGoesBackInHistory_thenHome_thenExitPrompt() {
         val site = testSite("page1.html")
         val nav = Navigator()
