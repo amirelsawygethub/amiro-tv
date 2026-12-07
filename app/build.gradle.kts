@@ -8,7 +8,9 @@ plugins {
 }
 
 val releaseVersion: String = (System.getenv("AMIRO_VERSION") ?: "1.0.0").removePrefix("v")
-val buildNumber: Int = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+// 1.2.3 -> 10203: always increases with the version, wherever the APK is built (the TV refuses lower numbers).
+val buildNumber: Int = releaseVersion.split('.').map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+    .let { p -> (p.getOrElse(0) { 0 } * 10000) + (p.getOrElse(1) { 0 } * 100) + p.getOrElse(2) { 0 } }
 
 val filterAssetsDir = layout.buildDirectory.dir("generated/filterAssets")
 

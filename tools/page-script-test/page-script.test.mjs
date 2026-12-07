@@ -82,6 +82,20 @@ await test('finding clickable items stays fast on a large page', async () => {
   assert.ok(ms < 60, `too slow: ${ms} ms`);
 });
 
+await test('player fullscreen takes over from Amiro pseudo-fullscreen (no black layer left on top)', async () => {
+  await load(`<!doctype html><html><body style="margin:0">
+    <div id="player" style="width:640px;height:360px;background:#123" onclick="this.requestFullscreen()"></div>
+  </body></html>`);
+  await page.evaluate(() => window.__amiro.debug.pseudoFull(document.getElementById('player')));
+  assert.equal(await page.evaluate(() => window.__amiro.isFull()), true);
+  await page.click('#player'); // the player asks for real fullscreen on a click (a user gesture)
+  await page.waitForFunction(() => !!document.fullscreenElement);
+  await page.waitForFunction(() => !window.__amiro.isFull());
+  const style = await page.evaluate(() => document.getElementById('player').getAttribute('style') || '');
+  assert.ok(!style.includes('position:fixed'), 'Amiro styles still applied: ' + style);
+  assert.equal(await page.evaluate(() => !!document.fullscreenElement), true, 'player fullscreen must stay on');
+});
+
 await browser.close();
 if (failures) { console.log(`${failures} failed`); process.exit(1); }
 console.log('all passed');

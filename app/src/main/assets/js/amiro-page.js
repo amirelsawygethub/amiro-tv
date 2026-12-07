@@ -82,13 +82,23 @@
     el.setAttribute('style', (fullStyle || '') + ';position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;z-index:2147483647!important;background:#000!important;margin:0!important;border:0!important;transform:none!important;');
     send({ type: 'full', on: true });
   }
-  function exitFull() {
-    if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (e) {} }
+  /* Undo our stretching only (leaves any real fullscreen alone). */
+  function dropPseudo() {
     if (!fullEl) return false;
     if (fullStyle === null) fullEl.removeAttribute('style'); else fullEl.setAttribute('style', fullStyle);
     fullEl = null; fullStyle = null;
     send({ type: 'full', on: false });
     return true;
+  }
+  function exitFull() {
+    if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (e) {} }
+    return dropPseudo();
+  }
+  /* When the player goes fullscreen itself, the TV shows it in its own fullscreen view; our stretched copy
+     must not stay layered over it (that showed as a black screen with sound on the first play). */
+  if (isTop) {
+    document.addEventListener('fullscreenchange', function () { if (document.fullscreenElement) dropPseudo(); });
+    document.addEventListener('webkitfullscreenchange', function () { if (document.webkitFullscreenElement) dropPseudo(); });
   }
 
   /* ---------- link-to-link navigation (top frame only) ---------- */
@@ -263,6 +273,7 @@
     debug: {
       candidates: function () { return candidates().map(function (c) { return c.el; }); },
       current: function () { return current ? current.textContent.trim() : null; },
+      pseudoFull: function (el) { pseudoFull(el); },
     },
   };
 })();

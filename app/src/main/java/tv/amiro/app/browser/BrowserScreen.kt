@@ -302,6 +302,29 @@ fun BrowserScreen(
         onDispose { if (KeyRouter.interceptor === interceptor) KeyRouter.interceptor = null }
     }
 
+    // The page's own fullscreen view (usually video) goes straight onto the app window, above everything,
+    // as Android expects. Inside the Compose layout, TVs that draw fullscreen video on a separate video layer
+    // showed only black (with sound) until Back.
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(customView) {
+        val view = customView?.first
+        val decor = hostView.rootView as? ViewGroup
+        if (view == null || decor == null) return@DisposableEffect onDispose { }
+        val holder = FrameLayout(hostView.context).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            (view.parent as? ViewGroup)?.removeView(view)
+            addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        decor.addView(holder, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        view.isFocusable = true
+        view.post { view.requestFocus() }
+        onDispose {
+            holder.removeView(view)
+            decor.removeView(holder)
+            focusPage()
+        }
+    }
+
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, webView) {
         val obs = LifecycleEventObserver { _, ev ->
@@ -337,21 +360,6 @@ fun BrowserScreen(
                         wv.loadUrl("about:blank")
                     }
                     wv.destroy()
-                },
-            )
-        }
-
-        customView?.let { (view, _) ->
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    FrameLayout(ctx).apply {
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        (view.parent as? ViewGroup)?.removeView(view)
-                        addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                        view.isFocusable = true
-                        post { view.requestFocus() }
-                    }
                 },
             )
         }
