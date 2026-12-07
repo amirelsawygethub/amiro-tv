@@ -1,0 +1,10 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="AghapyTV.eg@SD" tvg-logo="https://upload.wikimedia.org/AghapyTV.jpg" group-title="Religious",Aghapy TV (1080p) [Not 24/7]
+https://5b622f07944df.streamlock.net/aghapy.tv/aghapy.smil/playlist.m3u8
+#EXTINF:-1 tvg-id="Rotana.sa" tvg-logo="" group-title="Entertainment",Rotana, Cinema (720p) [Geo-blocked]
+#EXTVLCOPT:http-referrer=https://rotana.net/
+#EXTVLCOPT:http-user-agent=Mozilla/5.0 (X11; Linux)
+https://rotana.example/live/cinema.m3u8
+#EXTINF:-1,No Attributes
+#EXTGRP:Misc
+https://plain.example/stream.ts

@@ -1,0 +1,14 @@
+﻿#EXTM3U x-tvg-url="https://epg.example/a.xml.gz, https://epg.example/b.xml.gz"
+#EXTINF:-1 tvg-name="Kanali 7" tvg-logo="https://i.imgur.com/rL2v9pM.png" tvg-id="Kanali7.al" tvg-country="AL" group-title="Albania",Kanali 7 Ⓢ
+https://fe.tring.al/delta/105/out/u/1200_1.m3u8
+#EXTINF:-1 tvg-name="ABC News Albania" tvg-logo="https://i.imgur.com/aObcudw.png" tvg-id="ABCNewsAlbania.al" group-title="Albania",ABC News Albania Ⓣ
+https://www.twitch.tv/abcnewsal
+#EXTINF:-1 tvg-name="Aghapy TV" tvg-logo="https://upload.wikimedia.org/AghapyTV.jpg" tvg-id="AghapyTV.eg" tvg-chno="1" group-title="Egypt",Aghapy TV
+https://5b622f07944df.streamlock.net/aghapy.tv/aghapy.smil/playlist.m3u8
+#EXTINF:-1 tvg-name="Rai 1" tvg-logo="https://i.imgur.com/rai1.png" tvg-id="Rai1.it" group-title="Italy",Rai 1 Ⓖ
+https://mediapolis.rai.it/relinker/relinkerServlet.htm?cont=2606803&output=7&forceUserAgent=raiplayappletv
+
+#EXTINF:-1 tvg-name="Some YT" group-title="Egypt",Some YT Ⓨ
+https://www.youtube.com/watch?v=abc
+#EXTINF:-1 tvg-name="Old Http" group-title="Egypt",Old Http
+http://185.9.2.18/chid_247/index.m3u8

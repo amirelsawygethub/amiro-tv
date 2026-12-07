@@ -38,11 +38,22 @@ data class Settings(
 )
 
 @Serializable
+data class LiveSettings(
+    /** Preset ids from tv.amiro.core.live.LivePresets, in preset order. */
+    val enabledPlaylists: List<String> = listOf("freetv", "iptv-eg"),
+    /** Groups shown per preset id; a missing entry means the preset's default. */
+    val groups: Map<String, Set<String>> = emptyMap(),
+    val lastPlaylist: String? = null,
+    val lastChannelUrl: String? = null,
+)
+
+@Serializable
 data class AppState(
     val sites: List<Site>,
     val continueWatching: List<WatchEntry> = emptyList(),
     val myList: List<WatchEntry> = emptyList(),
     val settings: Settings = Settings(),
+    val live: LiveSettings = LiveSettings(),
 ) {
     companion object {
         fun defaults(): AppState = AppState(
