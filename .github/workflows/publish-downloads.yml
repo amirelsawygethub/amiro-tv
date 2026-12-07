@@ -1,0 +1,74 @@
+name: Publish to downloads
+
+# Pushing a branch named release/<version> (for example release/1.0.2) builds that version, signs it with the
+# release key and replaces amiro-tv.apk on the downloads branch, so the TV's Downloader link
+# https://github.com/amirelsawygethub/amiro-tv/raw/downloads/amiro-tv.apk serves it. No tag is needed.
+on:
+  push:
+    branches: ['release/**']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-downloads
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Version from branch name
+        run: |
+          V="${GITHUB_REF_NAME#release/}"
+          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Branch must be release/X.Y.Z, got $GITHUB_REF_NAME"; exit 1; }
+          echo "AMIRO_VERSION=$V" >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        run: ./gradlew :core:test :app:testDebugUnitTest
+
+      - name: Build signed APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" -a -n "$KEYSTORE_PASSWORD" || { echo "KEYSTORE_B64 or KEYSTORE_PASSWORD secret is missing"; exit 1; }
+          KS="$RUNNER_TEMP/amiro-release.jks"
+          echo "$KEYSTORE_B64" | base64 -d > "$KS"
+          # The keystore holds one key; read its alias from the file. PKCS12 keystores use the store password
+          # for the key too, so the KEY_ALIAS and KEY_PASSWORD secrets are not needed.
+          ALIAS=$(keytool -list -keystore "$KS" -storepass "$KEYSTORE_PASSWORD" | grep -m1 'PrivateKeyEntry' | cut -d, -f1)
+          test -n "$ALIAS" || { echo "No private key found in the keystore (wrong KEYSTORE_PASSWORD?)"; exit 1; }
+          export AMIRO_KEYSTORE_PATH="$KS" KEY_ALIAS="$ALIAS" KEY_PASSWORD="$KEYSTORE_PASSWORD"
+          ./gradlew :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/amiro-tv.apk"
+
+      - name: Check it installs over the current TV build
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          git fetch --depth=1 origin +refs/heads/downloads:refs/remotes/origin/downloads
+          git show origin/downloads:amiro-tv.apk > "$RUNNER_TEMP/current.apk"
+          cert() { "$BT/apksigner" verify --print-certs "$1" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}'; }
+          code() { "$BT/aapt2" dump badging "$1" | grep -o "versionCode='[0-9]*'" | grep -o '[0-9]*'; }
+          NEW_CERT=$(cert "$RUNNER_TEMP/amiro-tv.apk"); OLD_CERT=$(cert "$RUNNER_TEMP/current.apk")
+          NEW_CODE=$(code "$RUNNER_TEMP/amiro-tv.apk"); OLD_CODE=$(code "$RUNNER_TEMP/current.apk")
+          echo "new: cert $NEW_CERT code $NEW_CODE / current: cert $OLD_CERT code $OLD_CODE"
+          test -n "$NEW_CERT" -a "$NEW_CERT" = "$OLD_CERT" || { echo "Signed with a different key than the build on the TV: it would not install as an update."; exit 1; }
+          test "$NEW_CODE" -gt "$OLD_CODE" || { echo "Version code $NEW_CODE is not above the current $OLD_CODE: the TV would refuse it."; exit 1; }
+
+      - name: Replace amiro-tv.apk on the downloads branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git worktree add "$RUNNER_TEMP/downloads" origin/downloads
+          cd "$RUNNER_TEMP/downloads"
+          cp "$RUNNER_TEMP/amiro-tv.apk" amiro-tv.apk
+          sed -i -E "s/current signed build \([0-9.]+\)/current signed build ($AMIRO_VERSION)/" README.md
+          git add amiro-tv.apk README.md
+          git commit -m "Amiro TV $AMIRO_VERSION (built from ${GITHUB_SHA::7})"
+          git push origin HEAD:downloads

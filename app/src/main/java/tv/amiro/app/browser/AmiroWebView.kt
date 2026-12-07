@@ -35,7 +35,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import tv.amiro.core.browser.cosmeticInjectionJs
 import tv.amiro.core.browser.desktopUserAgent
 import tv.amiro.core.browser.resourceTypeFor
+import tv.amiro.core.filter.FilterEngine
 import tv.amiro.core.filter.cosmeticCssFor
+import tv.amiro.core.filter.genericSelectorsFor
 import tv.amiro.core.nav.NavDecision
 import tv.amiro.core.net.hostOf
 import java.io.ByteArrayInputStream
@@ -65,6 +67,9 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
     @Volatile var rendererGone = false
         private set
     private var cssInjectedFor: String? = null
+    /** Host of the page whose generic hiding rules are tracked in [injectedGeneric] (main thread only). */
+    private var cosmeticHost: String? = null
+    private val injectedGeneric = HashSet<String>()
 
     init {
         isFocusable = true
@@ -89,8 +94,8 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(this, "amiroBridge", setOf("*")) { _: WebView, message: WebMessageCompat, _: Uri, isMainFrame: Boolean, _: JavaScriptReplyProxy ->
-                handleMessage(message.data ?: return@addWebMessageListener, isMainFrame)
+            WebViewCompat.addWebMessageListener(this, "amiroBridge", setOf("*")) { _: WebView, message: WebMessageCompat, origin: Uri, isMainFrame: Boolean, _: JavaScriptReplyProxy ->
+                handleMessage(message.data ?: return@addWebMessageListener, isMainFrame, origin.host)
             }
         }
         if (documentStartSupported) {
@@ -112,6 +117,32 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
 
     fun js(script: String, result: ((String?) -> Unit)? = null) = evaluateJavascript(script) { result?.invoke(it) }
 
+    private var moveInFlight = false
+    private var moveStartedAt = 0L
+    private val queuedMoves = ArrayDeque<Pair<String, (Boolean) -> Unit>>()
+
+    /**
+     * Moves the page highlight; [onResult] gets false when nothing lies that way. Moves run one at a time: up to
+     * two separate presses wait their turn, and auto-repeats of a held key ([repeat]) are dropped while one is
+     * running, so holding a key on a slow page never builds a backlog that keeps moving after release.
+     */
+    fun move(dir: String, repeat: Boolean = false, onResult: (Boolean) -> Unit = {}) {
+        val now = SystemClock.uptimeMillis()
+        if (moveInFlight && now - moveStartedAt < MOVE_TIMEOUT_MS) {
+            if (repeat) return
+            if (queuedMoves.size >= MAX_QUEUED_MOVES) queuedMoves.removeLast()
+            queuedMoves.addLast(dir to onResult)
+            return
+        }
+        moveInFlight = true
+        moveStartedAt = now
+        evaluateJavascript("window.__amiro ? __amiro.move('$dir') : false") { r ->
+            moveInFlight = false
+            onResult(r == "true")
+            queuedMoves.removeFirstOrNull()?.let { (d, cb) -> move(d, false, cb) }
+        }
+    }
+
     /** A real tap at a point in this view's pixels, so sites see a genuine user gesture. */
     fun tapAt(x: Float, y: Float) {
         val down = SystemClock.uptimeMillis()
@@ -120,11 +151,12 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
         postDelayed({ ev(MotionEvent.ACTION_UP, SystemClock.uptimeMillis()).also { dispatchTouchEvent(it); it.recycle() } }, 40)
     }
 
-    private fun handleMessage(data: String, isMainFrame: Boolean) {
+    private fun handleMessage(data: String, isMainFrame: Boolean, originHost: String? = null) {
         val o = runCatching { json.parseToJsonElement(data).jsonObject }.getOrNull() ?: return
         when (o["type"]?.jsonPrimitive?.contentOrNull) {
             "progress" -> o["played"]?.jsonPrimitive?.doubleOrNull?.let(events::onVideoProgress)
             "tap" -> if (isMainFrame) o["href"]?.jsonPrimitive?.contentOrNull?.let(session::onPageTapHref)
+            "tokens" -> if (isMainFrame) o["t"]?.jsonPrimitive?.contentOrNull?.let { onPageTokens(originHost, it) }
             "full" -> if (isMainFrame) session.setPseudoFullscreen(o["on"]?.jsonPrimitive?.contentOrNull == "true")
             "meta" -> if (isMainFrame) session.onMeta(
                 PageMeta(
@@ -142,8 +174,27 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
         cssInjectedFor = url
         if (!documentStartSupported) view.evaluateJavascript(pageScript, null)
         val host = hostOf(url) ?: return
+        // Now the new document is the one scripts reach: start its generic rules afresh and have it report
+        // its classes and ids again (anything it sent before this point went to the previous document).
+        cosmeticHost = host
+        injectedGeneric.clear()
         val js = cachedCosmeticJs(host)
         if (js.isNotEmpty()) view.evaluateJavascript(js, null)
+        view.evaluateJavascript("window.__amiro && __amiro.resendTokens && __amiro.resendTokens()", null)
+    }
+
+    /**
+     * The page reported classes and ids it uses ([tokens], space-separated `.class` / `#id`): add the generic
+     * hiding rules keyed by them that this page does not have yet. Runs on the main thread.
+     */
+    private fun onPageTokens(originHost: String?, tokens: String) {
+        val host = cosmeticHost ?: return
+        if (originHost != null && !originHost.equals(host, ignoreCase = true)) return
+        val list = tokens.split(' ').filter { it.length > 1 }
+        if (list.isEmpty()) return
+        val fresh = genericSelectorsFor(FilterProvider.current(), session.site, host, list).filter { injectedGeneric.add(it) }
+        if (fresh.isEmpty()) return
+        evaluateJavascript(cosmeticInjectionJs(FilterEngine.toCss(fresh), extra = true), null)
     }
 
     private fun cachedCosmeticJs(host: String): String {
@@ -160,6 +211,8 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 24
         }
         const val CATCHER_TIMEOUT_MS = 10_000L
+        const val MOVE_TIMEOUT_MS = 1_000L
+        const val MAX_QUEUED_MOVES = 2
     }
 
     private inner class Client : WebViewClient() {
@@ -180,6 +233,8 @@ class AmiroWebView(context: Context, private val session: BrowserSession, privat
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             cssInjectedFor = null
+            cosmeticHost = hostOf(url)
+            injectedGeneric.clear()
             session.onPageStarted(url)
         }
 

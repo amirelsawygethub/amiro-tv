@@ -101,34 +101,83 @@
     document.addEventListener('webkitfullscreenchange', function () { if (document.webkitFullscreenElement) dropPseudo(); });
   }
 
+  /* ---------- ad hiding: report the classes and ids the page uses (top frame only) ----------
+     The app then adds only the generic hiding rules keyed by them, instead of thousands of rules on every page. */
+  var tokSeen = Object.create(null), tokAll = [], tokPending = [], tokTimer = 0;
+  function tokAdd(t) { if (!tokSeen[t]) { tokSeen[t] = 1; tokAll.push(t); tokPending.push(t); } }
+  function tokEl(el) {
+    var id = el.id;
+    if (id && typeof id === 'string' && id.indexOf(' ') < 0) tokAdd('#' + id);
+    var cl = el.classList;
+    if (cl) for (var i = 0; i < cl.length; i++) tokAdd('.' + cl[i]);
+  }
+  function tokTree(root) {
+    if (!root || root.nodeType !== 1) return;
+    tokEl(root);
+    var els = root.querySelectorAll('[id],[class]');
+    for (var i = 0; i < els.length; i++) tokEl(els[i]);
+  }
+  function tokFlush() {
+    tokTimer = 0;
+    if (!tokPending.length) return;
+    var batch = tokPending; tokPending = [];
+    send({ type: 'tokens', t: batch.join(' ') });
+  }
+  function tokSoon() { if (tokPending.length && !tokTimer) tokTimer = setTimeout(tokFlush, 300); }
+  function resendTokens() { tokPending = tokAll.slice(); tokFlush(); }
+  if (isTop && window.MutationObserver) {
+    tokTree(document.documentElement);
+    tokSoon();
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var m = muts[i];
+        if (m.type === 'attributes') { if (m.target.nodeType === 1) tokEl(m.target); continue; }
+        for (var j = 0; j < m.addedNodes.length; j++) tokTree(m.addedNodes[j]);
+      }
+      tokSoon();
+    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'id'] });
+  }
+
   /* ---------- link-to-link navigation (top frame only) ---------- */
   var SELECTOR = 'a[href],button,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[onclick],input:not([type="hidden"]),select,textarea,video,iframe,summary,[tabindex]:not([tabindex="-1"]),[class*="play"],[class*="btn"]';
   var current = null, saved = null;
 
-  function visible(el) {
+  /* Cheap geometric check; the costly style lookup is done later, and only for the few best-scoring
+     elements (styleOk), so a press on a page with thousands of links stays quick on a slow TV. */
+  function onScreenRect(el) {
     var r = el.getBoundingClientRect();
     if (r.width < 6 || r.height < 6) return null;
     if (r.bottom < -2000 || r.top > innerHeight + 4000) return null;
-    var cs = getComputedStyle(el);
-    if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) === 0) return null;
     return r;
+  }
+  function styleOk(el) {
+    var cs = getComputedStyle(el);
+    return !(cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) === 0);
+  }
+  function visible(el) {
+    var r = onScreenRect(el);
+    return r && styleOk(el) ? r : null;
   }
   /* Streaming sites often build server and episode lists from plain elements wired up by script. Two more
      signals find those: the hand cursor sites put on anything clickable, and server/episode class names. */
   var EXTRA = '[class*="server" i],[class*="episode" i],[data-server],[data-link]';
   var SKIP = { HTML: 1, BODY: 1, SCRIPT: 1, STYLE: 1, HEAD: 1, META: 1, LINK: 1, BR: 1, OPTION: 1 };
   var MAX_SCAN = 5000;
-  var pointerCache = null, observed = null;
+  /* The scan for hand-cursor elements reads the style of up to 5000 elements, so a page that keeps changing
+     (rotating banners, timers) has it redone at most this often; removed elements are skipped meanwhile. */
+  var POINTER_RESCAN_MS = 800;
+  var pointerCache = null, pointerAt = 0, pointerDirty = false, observed = null;
+  var queryCache = null; // the SELECTOR and EXTRA matches, until the page changes
 
   function pointerEls() {
     if (!document.body) return [];
-    if (observed !== document.body) pointerCache = null; // the site swapped its whole page body
-    if (pointerCache) return pointerCache;
+    if (observed !== document.body) { pointerCache = null; queryCache = null; } // the site swapped its whole page body
     if (observed !== document.body && window.MutationObserver) {
       observed = document.body;
-      new MutationObserver(function () { pointerCache = null; })
+      new MutationObserver(function () { pointerDirty = true; queryCache = null; })
         .observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     }
+    if (pointerCache && (!pointerDirty || Date.now() - pointerAt < POINTER_RESCAN_MS)) return pointerCache;
     var all = document.body.getElementsByTagName('*'), out = [], n = Math.min(all.length, MAX_SCAN);
     for (var i = 0; i < n; i++) {
       var el = all[i];
@@ -138,36 +187,66 @@
       if (p && !SKIP[p.tagName] && getComputedStyle(p).cursor === 'pointer') continue;
       out.push(el);
     }
+    pointerAt = Date.now();
+    pointerDirty = false;
     return (pointerCache = out);
   }
 
+  function queried() {
+    if (queryCache && observed === document.body) return queryCache;
+    return (queryCache = { sel: document.querySelectorAll(SELECTOR), extra: document.querySelectorAll(EXTRA) });
+  }
+
+  /* Clickable elements with a usable on-screen size. Their style (hidden, transparent) is checked later by pick(). */
   function candidates() {
-    var out = [], seen = new Set(), extra = [];
+    var out = [], seen = new Set(), extra = new Set(), ok = new Map();
+    function okStyle(el) { if (!ok.has(el)) ok.set(el, styleOk(el)); return ok.get(el); }
     function consider(el, isExtra) {
-      if (seen.has(el)) return;
+      if (seen.has(el) || !el.isConnected) return;
       seen.add(el);
       if (el.parentElement && el.parentElement.closest('a[href],button') && el.tagName !== 'INPUT') return; // inner parts of a link
-      var r = visible(el);
+      var r = onScreenRect(el);
       if (!r) return;
       var c = { el: el, r: r };
       out.push(c);
-      if (isExtra) extra.push(c);
+      if (isExtra) extra.add(c);
     }
-    var all = document.querySelectorAll(SELECTOR);
-    for (var i = 0; i < all.length; i++) consider(all[i], false);
-    var more = document.querySelectorAll(EXTRA);
-    for (var j = 0; j < more.length; j++) consider(more[j], true);
+    var q = queried();
+    for (var i = 0; i < q.sel.length; i++) consider(q.sel[i], false);
+    for (var j = 0; j < q.extra.length; j++) consider(q.extra[j], true);
     var ptr = pointerEls();
     for (var k = 0; k < ptr.length; k++) consider(ptr[k], true);
-    if (!extra.length) return out;
+    out.okStyle = okStyle;
+    if (!extra.size) return out;
     // A new-style match that holds other clickable items is a list or a card wrapper: jump to its items instead.
     var holders = new Set();
     for (var m = 0; m < out.length; m++) {
       for (var a = out[m].el.parentElement; a && a !== document.body; a = a.parentElement) {
-        if (seen.has(a)) holders.add(a);
+        if (seen.has(a) && !holders.has(a) && okStyle(out[m].el)) holders.add(a);
       }
     }
-    return out.filter(function (c) { return extra.indexOf(c) < 0 || !holders.has(c.el); });
+    var kept = out.filter(function (c) { return !extra.has(c) || !holders.has(c.el); });
+    kept.okStyle = okStyle;
+    return kept;
+  }
+  /* The visible candidate with the lowest score; score() returns null to skip one. */
+  function pick(list, score) {
+    var scored = [];
+    for (var i = 0; i < list.length; i++) {
+      var s = score(list[i]);
+      if (s !== null) scored.push({ el: list[i].el, s: s });
+    }
+    scored.sort(function (a, b) { return a.s - b.s; });
+    var ok = list.okStyle || styleOk;
+    for (var j = 0; j < scored.length; j++) if (ok(scored[j].el)) return scored[j];
+    return null;
+  }
+  /* Smooth scrolling only for single presses; quick or held presses jump so the page keeps up with the remote. */
+  var lastMove = 0;
+  function scrollBehavior() {
+    var now = Date.now(), quick = now - lastMove < 300;
+    lastMove = now;
+    return quick ? 'auto' : 'smooth';
   }
   function highlight(el) {
     if (current && saved !== null) { current.style.outline = saved.o; current.style.outlineOffset = saved.oo; current.style.boxShadow = saved.bs; }
@@ -176,36 +255,36 @@
     saved = { o: el.style.outline, oo: el.style.outlineOffset, bs: el.style.boxShadow };
     el.style.outline = '3px solid ' + ACCENT; el.style.outlineOffset = '2px'; el.style.boxShadow = '0 0 0 6px rgba(0,180,216,.35)';
     var r = el.getBoundingClientRect();
-    if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+    if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) el.scrollIntoView({ block: 'center', inline: 'center', behavior: scrollBehavior() });
   }
   function firstInView(list) {
-    var best = null, score = Infinity;
-    for (var i = 0; i < list.length; i++) {
-      var r = list[i].r;
-      if (r.bottom < 0 || r.top > innerHeight) continue;
-      var s = Math.max(r.top, 0) * 2 + Math.max(r.left, 0);
-      if (s < score) { score = s; best = list[i].el; }
-    }
-    return best || (list[0] && list[0].el);
+    var best = pick(list, function (c) {
+      var r = c.r;
+      if (r.bottom < 0 || r.top > innerHeight) return null;
+      return Math.max(r.top, 0) * 2 + Math.max(r.left, 0);
+    }) || pick(list, function () { return 0; });
+    return best && best.el;
   }
   function move(dir) {
     if (fullEl) return true;
     var list = candidates();
     if (!list.length) return scrollDir(dir);
-    if (!current || !document.contains(current) || !visible(current)) { highlight(firstInView(list)); return true; }
-    var c = current.getBoundingClientRect(), cx = c.left + c.width / 2, cy = c.top + c.height / 2;
-    var best = null, bestScore = Infinity;
-    for (var i = 0; i < list.length; i++) {
-      var o = list[i]; if (o.el === current || current.contains(o.el) || o.el.contains(current)) continue;
-      var r = o.r, ox = r.left + r.width / 2, oy = r.top + r.height / 2, primary, secondary;
-      if (dir === 'down') { if (r.top < c.bottom - 4 && oy <= cy) continue; if (oy <= cy) continue; primary = Math.max(0, r.top - c.bottom); secondary = Math.max(0, Math.max(r.left - c.right, c.left - r.right)); }
-      else if (dir === 'up') { if (oy >= cy) continue; primary = Math.max(0, c.top - r.bottom); secondary = Math.max(0, Math.max(r.left - c.right, c.left - r.right)); }
-      else if (dir === 'right') { if (ox <= cx) continue; primary = Math.max(0, r.left - c.right); secondary = Math.max(0, Math.max(r.top - c.bottom, c.top - r.bottom)); }
-      else { if (ox >= cx) continue; primary = Math.max(0, c.left - r.right); secondary = Math.max(0, Math.max(r.top - c.bottom, c.top - r.bottom)); }
-      var score = primary + secondary * 3 + (dir === 'up' || dir === 'down' ? Math.abs(ox - cx) : Math.abs(oy - cy)) * 0.1;
-      if (score < bestScore) { bestScore = score; best = o.el; }
+    if (!current || !document.contains(current) || !visible(current)) {
+      var f = firstInView(list);
+      if (!f) return scrollDir(dir);
+      highlight(f); return true;
     }
-    if (best && bestScore < Math.max(innerHeight, innerWidth) * 1.5) { highlight(best); return true; }
+    var c = current.getBoundingClientRect(), cx = c.left + c.width / 2, cy = c.top + c.height / 2;
+    var best = pick(list, function (o) {
+      if (o.el === current || current.contains(o.el) || o.el.contains(current)) return null;
+      var r = o.r, ox = r.left + r.width / 2, oy = r.top + r.height / 2, primary, secondary;
+      if (dir === 'down') { if (oy <= cy) return null; primary = Math.max(0, r.top - c.bottom); secondary = Math.max(0, Math.max(r.left - c.right, c.left - r.right)); }
+      else if (dir === 'up') { if (oy >= cy) return null; primary = Math.max(0, c.top - r.bottom); secondary = Math.max(0, Math.max(r.left - c.right, c.left - r.right)); }
+      else if (dir === 'right') { if (ox <= cx) return null; primary = Math.max(0, r.left - c.right); secondary = Math.max(0, Math.max(r.top - c.bottom, c.top - r.bottom)); }
+      else { if (ox >= cx) return null; primary = Math.max(0, c.left - r.right); secondary = Math.max(0, Math.max(r.top - c.bottom, c.top - r.bottom)); }
+      return primary + secondary * 3 + (dir === 'up' || dir === 'down' ? Math.abs(ox - cx) : Math.abs(oy - cy)) * 0.1;
+    });
+    if (best && best.s < Math.max(innerHeight, innerWidth) * 1.5) { highlight(best.el); return true; }
     return scrollDir(dir);
   }
   function scrollDir(dir) {
@@ -226,7 +305,7 @@
   }
   /** Centre of the highlighted element in view pixels, for a real tap from the app, plus its link. */
   function clickPoint() {
-    if (!current || !document.contains(current)) { var l = candidates(); if (!l.length) return null; highlight(firstInView(l)); }
+    if (!current || !document.contains(current)) { var l = candidates(), f = firstInView(l); if (!f) return null; highlight(f); }
     var r = current.getBoundingClientRect(), z = zoom();
     return { x: (r.left + r.width / 2 - z.ox) * z.s, y: (r.top + r.height / 2 - z.oy) * z.s, href: linkOf(current) };
   }
@@ -269,9 +348,10 @@
     exitFull: exitFull,
     isFull: function () { return !!fullEl; },
     scroll: function (dx, dy) { scrollBy(dx, dy); },
+    resendTokens: resendTokens,
     /* Read-only views for the page-script tests. */
     debug: {
-      candidates: function () { return candidates().map(function (c) { return c.el; }); },
+      candidates: function () { var l = candidates(); return l.filter(function (c) { return l.okStyle(c.el); }).map(function (c) { return c.el; }); },
       current: function () { return current ? current.textContent.trim() : null; },
       pseudoFull: function (el) { pseudoFull(el); },
     },

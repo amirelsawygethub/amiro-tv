@@ -57,17 +57,19 @@ fun desktopUserAgent(defaultUa: String): String {
 }
 
 /**
- * JavaScript that installs the element-hiding CSS once per document. Each chunk is inserted separately,
- * and a chunk with an unsupported selector falls back to one rule per selector, so one bad selector
- * cannot disable the rest.
+ * JavaScript that installs element-hiding CSS. Each chunk is inserted separately, and a chunk with an
+ * unsupported selector falls back to one rule per selector, so one bad selector cannot disable the rest.
+ * The base CSS ([extra] false) is installed once per document; [extra] CSS (generic rules matched to the
+ * page's classes and ids as they appear) goes into a new style element each time.
  */
-fun cosmeticInjectionJs(css: String): String {
+fun cosmeticInjectionJs(css: String, extra: Boolean = false): String {
     if (css.isBlank()) return ""
     val chunks = JsonArray(css.split('\n').filter { it.isNotBlank() }.map { JsonPrimitive(it) }).toString()
+    val start = if (extra) "var el=document.createElement('style');el.className='__amiro_cssg';"
+    else "if(window.__amiroCss)return;window.__amiroCss=true;var el=document.createElement('style');el.id='__amiro_css';"
     return """
 (function(){try{
- if(window.__amiroCss)return;window.__amiroCss=true;
- var el=document.createElement('style');el.id='__amiro_css';(document.head||document.documentElement).appendChild(el);
+ $start(document.head||document.documentElement).appendChild(el);
  var sheet=el.sheet;var chunks=$chunks;
  for(var i=0;i<chunks.length;i++){var c=chunks[i];
   try{sheet.insertRule(c,sheet.cssRules.length);}catch(e){

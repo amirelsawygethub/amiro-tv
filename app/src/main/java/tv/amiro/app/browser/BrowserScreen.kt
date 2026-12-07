@@ -286,8 +286,8 @@ fun BrowserScreen(
                             KeyEvent.KEYCODE_DPAD_UP -> "up"; KeyEvent.KEYCODE_DPAD_DOWN -> "down"
                             KeyEvent.KEYCODE_DPAD_LEFT -> "left"; else -> "right"
                         }
-                        wv.js("window.__amiro ? __amiro.move('$dir') : false") { r ->
-                            if (r != "true" && dir == "up") topBar = true
+                        wv.move(dir, repeat = e.repeatCount > 0) { moved ->
+                            if (!moved && dir == "up") topBar = true
                         }
                     }
                     true
