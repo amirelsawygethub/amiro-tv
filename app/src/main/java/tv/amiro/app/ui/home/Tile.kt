@@ -58,6 +58,8 @@ fun Tile(
     onOptions: (() -> Unit)?,
     alwaysShowTitle: Boolean,
     modifier: Modifier = Modifier,
+    /** True for channel logos: shown whole and padded instead of cropped to fill the tile. */
+    logo: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     Card(
@@ -84,11 +86,12 @@ fun Tile(
     ) {
         Box(Modifier.fillMaxSize()) {
             if (imageUrl != null) {
+                if (logo) Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF1C2733), Color(0xFF0E3A47)))))
                 AsyncImage(
                     model = imageUrl,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    contentScale = if (logo) ContentScale.Fit else ContentScale.Crop,
+                    modifier = if (logo) Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 14.dp, bottom = 34.dp) else Modifier.fillMaxSize(),
                 )
             } else {
                 Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF1C2733), Color(0xFF0E3A47)))))

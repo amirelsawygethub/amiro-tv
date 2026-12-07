@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -13,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import tv.amiro.app.filters.FilterUpdateWorker
+import tv.amiro.app.live.LocalLive
 import tv.amiro.app.ui.AppContent
 import tv.amiro.app.ui.Navigator
 import tv.amiro.app.ui.theme.AmiroTheme
@@ -26,6 +28,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val repository = (application as AmiroApp).repository
+        val live = (application as AmiroApp).live
         val updater = Updater(this)
         setContent {
             AmiroTheme {
@@ -44,7 +47,7 @@ class MainActivity : ComponentActivity() {
                     if (shouldCheck(System.currentTimeMillis(), state.settings.lastUpdateCheckAt)) checkForUpdate(manual = false)
                 }
 
-                AppContent(
+                CompositionLocalProvider(LocalLive provides live) { AppContent(
                     state = state,
                     nav = navigator,
                     onUpdate = repository::update,
@@ -69,7 +72,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onDismissUpdate = { pendingUpdate = null },
-                )
+                ) }
             }
         }
     }

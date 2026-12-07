@@ -8,7 +8,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.tv.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
+import tv.amiro.app.live.LocalLive
 import tv.amiro.app.ui.browser.BrowserScreen
+import tv.amiro.app.ui.live.LiveChannelsScreen
+import tv.amiro.app.ui.live.LiveGroupsScreen
+import tv.amiro.app.ui.live.PlayerScreen
 import tv.amiro.app.ui.home.DialogAction
 import tv.amiro.app.ui.home.HomeScreen
 import tv.amiro.app.ui.home.TvDialog
@@ -34,6 +39,8 @@ fun AppContent(
     onDismissUpdate: () -> Unit = {},
 ) {
     val screen by nav.current.collectAsState()
+    val live = LocalLive.current
+    LaunchedEffect(live, state.live.enabledPlaylists) { live?.ensure(state.live.enabledPlaylists) }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         when (val s = screen) {
             Screen.Home -> HomeScreen(state, nav, onUpdate, onExit)
@@ -42,6 +49,9 @@ fun AppContent(
             Screen.Settings -> SettingsScreen(state, nav, onUpdate, versionName, onUpdateFilters, onCheckUpdate)
             is Screen.PinGate -> PinGateScreen(s.next, state, nav)
             Screen.SetPin -> SetPinScreen(nav, onUpdate)
+            is Screen.LivePlayer -> PlayerScreen(s, state, nav, onUpdate)
+            is Screen.LiveChannels -> LiveChannelsScreen(s, state, nav)
+            is Screen.LiveGroups -> LiveGroupsScreen(s, state, nav, onUpdate)
         }
     }
     if (pendingUpdate != null && screen == Screen.Home) {

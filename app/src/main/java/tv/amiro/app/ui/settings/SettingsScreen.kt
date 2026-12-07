@@ -30,7 +30,11 @@ import tv.amiro.app.ui.home.DialogAction
 import tv.amiro.app.ui.home.TvDialog
 import tv.amiro.app.ui.site.label
 import tv.amiro.app.ui.site.next
+import tv.amiro.app.live.LocalLive
 import tv.amiro.core.library.clearHistory
+import tv.amiro.core.live.LivePresets
+import tv.amiro.core.live.groupsFor
+import tv.amiro.core.live.togglePlaylist
 import tv.amiro.core.model.AppState
 import java.text.DateFormat
 import java.util.Date
@@ -73,6 +77,28 @@ fun SettingsScreen(
                 onClick = { onUpdate { it.copy(settings = it.settings.copy(pinHash = null)) } },
                 modifier = Modifier.testTag("settings:pinoff"),
             ) { Text("Turn PIN off") }
+        }
+        Text("Live TV", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+        LivePresets.all.forEach { p ->
+            val on = p.id in state.live.enabledPlaylists
+            OutlinedButton(
+                onClick = { onUpdate { it.togglePlaylist(p.id) } },
+                modifier = Modifier.testTag("settings:live:${p.id}"),
+            ) { Text("${p.name}: ${if (on) "On" else "Off"}${p.note?.let { "  ($it)" } ?: ""}") }
+            if (on && p.defaultGroups != null) {
+                val groups = state.live.groupsFor(p)?.sorted()?.joinToString(", ") ?: "all"
+                OutlinedButton(
+                    onClick = { nav.go(Screen.LiveGroups(p.id)) },
+                    modifier = Modifier.testTag("settings:live:${p.id}:groups"),
+                ) { Text("${p.name} countries shown: ${groups.ifEmpty { "none" }}", maxLines = 1) }
+            }
+        }
+        val live = LocalLive.current
+        if (live != null) {
+            OutlinedButton(
+                onClick = { live.refresh(state.live.enabledPlaylists) },
+                modifier = Modifier.testTag("settings:live:refresh"),
+            ) { Text("Reload channel lists now") }
         }
         OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.testTag("settings:update")) { Text("Check for updates") }
         Text("Amiro TV $versionName. All data stays on this TV.", color = Color(0xFFB8C2CC), fontSize = 16.sp)

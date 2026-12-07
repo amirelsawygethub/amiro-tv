@@ -11,6 +11,9 @@ sealed interface Screen {
     data object Settings : Screen
     data class PinGate(val next: Screen) : Screen
     data object SetPin : Screen
+    data class LivePlayer(val playlistId: String, val url: String) : Screen
+    data class LiveChannels(val playlistId: String) : Screen
+    data class LiveGroups(val playlistId: String) : Screen
 }
 
 private const val UNLOCK_MS = 5 * 60 * 1000L

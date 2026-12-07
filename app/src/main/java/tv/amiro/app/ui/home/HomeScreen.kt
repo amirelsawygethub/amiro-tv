@@ -36,7 +36,11 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.android.awaitFrame
 import tv.amiro.app.ui.Navigator
 import tv.amiro.app.ui.Screen
+import tv.amiro.app.live.LocalLive
+import tv.amiro.app.live.rememberLiveLoads
 import tv.amiro.core.library.featured
+import tv.amiro.core.live.enabledPresets
+import tv.amiro.core.live.visibleChannels
 import tv.amiro.core.library.moveSite
 import tv.amiro.core.library.removeSite
 import tv.amiro.core.model.AppState
@@ -49,6 +53,8 @@ private fun entryKey(row: String, url: String) = if (row == ROW_CONTINUE) "tile:
 private const val ROW_CONTINUE = "continue"
 private const val ROW_MYLIST = "mylist"
 private const val HERO_RESUME = "hero:resume"
+private const val LIVE_ROW_MAX = 30
+private fun liveKey(playlistId: String, url: String) = "tile:live:$playlistId:$url"
 
 private sealed interface Options {
     data class ForSite(val site: Site) : Options
@@ -66,6 +72,7 @@ fun HomeScreen(
     fun req(key: String) = requesters.getOrPut(key) { FocusRequester() }
 
     val featured = state.featured()
+    val liveLoads by rememberLiveLoads()
     val siteKeys = state.sites.map { siteKey(it.id) } + ADD_KEY
     val initialKey = if (featured != null) HERO_RESUME else siteKeys.first()
 
@@ -130,6 +137,46 @@ fun HomeScreen(
                         onOptions = { options = Options.ForEntry(ROW_CONTINUE, e) },
                         alwaysShowTitle = false,
                     )
+                }
+            }
+        }
+
+        if (LocalLive.current != null) {
+            state.live.enabledPresets().forEach { preset ->
+                val load = liveLoads[preset.id]
+                val channels = state.live.visibleChannels(preset, load?.channels.orEmpty())
+                TileRow("Live TV · ${preset.name}") {
+                    if (channels.isEmpty()) {
+                        val msg = when {
+                            load == null || load.loading -> "Loading channels…"
+                            load.error != null -> "Could not load this list. Check the internet connection; it retries next time you open Amiro TV."
+                            else -> "No channels in the chosen groups. Change them in Settings."
+                        }
+                        Text(msg, color = Color(0xFFB8C2CC), fontSize = 16.sp, modifier = Modifier.testTag("live:row:${preset.id}:status"))
+                    }
+                    // Last channel watched goes first, then the list order.
+                    val ordered = channels.sortedByDescending { preset.id == state.live.lastPlaylist && it.url == state.live.lastChannelUrl }
+                    ordered.take(LIVE_ROW_MAX).forEach { c ->
+                        val key = liveKey(preset.id, c.url)
+                        Tile(
+                            title = c.name, imageUrl = c.logoUrl, tag = key, focusRequester = req(key),
+                            onFocused = { lastFocused = key },
+                            onClick = { nav.go(Screen.LivePlayer(preset.id, c.url)) },
+                            onOptions = null,
+                            alwaysShowTitle = true,
+                            logo = true,
+                        )
+                    }
+                    if (channels.size > LIVE_ROW_MAX) {
+                        val key = "tile:live:${preset.id}:all"
+                        Tile(
+                            title = "All ${channels.size} channels", imageUrl = null, tag = key, focusRequester = req(key),
+                            onFocused = { lastFocused = key },
+                            onClick = { nav.go(Screen.LiveChannels(preset.id)) },
+                            onOptions = null,
+                            alwaysShowTitle = true,
+                        )
+                    }
                 }
             }
         }
