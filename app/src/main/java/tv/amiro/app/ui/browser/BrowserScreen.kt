@@ -172,7 +172,7 @@ fun BrowserScreen(
                             KeyEvent.KEYCODE_DPAD_LEFT -> "left"
                             else -> "right"
                         }
-                        controller.move(dir) { moved -> if (!moved && dir == "up") barVisible = true }
+                        controller.move(dir, repeat = event.repeatCount > 0) { moved -> if (!moved && dir == "up") barVisible = true }
                     }
                 }
                 true

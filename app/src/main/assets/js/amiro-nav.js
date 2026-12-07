@@ -19,25 +19,49 @@
     return out;
   }
 
-  function visible(el, r) {
-    if (r.width < 4 || r.height < 4) return false;
+  function visible(el) {
     var cs = (el.ownerDocument.defaultView || window).getComputedStyle(el);
     return cs.visibility !== 'hidden' && cs.display !== 'none' && parseFloat(cs.opacity || '1') > 0.05;
   }
 
+  // The page's focusable elements, re-queried only after the page changes rather than on every press.
+  var cached = null;
+  new MutationObserver(function () { cached = null; })
+    .observe(document.documentElement, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['href', 'role', 'tabindex', 'onclick', 'type'] });
+  function elementsOf(doc) {
+    if (doc !== document) return doc.querySelectorAll(SEL);
+    if (!cached) cached = document.querySelectorAll(SEL);
+    return cached;
+  }
+
+  // Positions of every enabled focusable element with a usable size. Visibility (a costly style lookup) is
+  // checked later, and only for the best-scoring few, by pick().
   function candidates() {
     var list = [];
     docs().forEach(function (d) {
-      var els = d.doc.querySelectorAll(SEL);
+      var els = elementsOf(d.doc);
       for (var i = 0; i < els.length; i++) {
         var el = els[i];
-        if (el.disabled) continue;
+        if (el.disabled || !el.isConnected) continue;
         var r = el.getBoundingClientRect();
-        if (!visible(el, r)) continue;
+        if (r.width < 4 || r.height < 4) continue;
         list.push({ el: el, x: r.left + d.dx, y: r.top + d.dy, w: r.width, h: r.height });
       }
     });
     return list;
+  }
+
+  // The visible candidate with the lowest score; score() returns null to skip a candidate.
+  function pick(list, score) {
+    var scored = [];
+    for (var i = 0; i < list.length; i++) {
+      var s = score(list[i]);
+      if (s !== null) scored.push({ el: list[i].el, s: s });
+    }
+    scored.sort(function (a, b) { return a.s - b.s; });
+    for (var j = 0; j < scored.length; j++) if (visible(scored[j].el)) return scored[j].el;
+    return null;
   }
 
   function rectOf(el) {
@@ -57,35 +81,40 @@
     if (!el) return;
     el.classList.add('__amiro_focus');
     try { el.focus({ preventScroll: true }); } catch (e) {}
-    el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: scrollBehavior() });
+  }
+
+  // Smooth scrolling only for single presses; quick or held presses jump so the page keeps up with the remote.
+  var lastMove = 0;
+  function scrollBehavior() {
+    var now = Date.now(), quick = now - lastMove < 300;
+    lastMove = now;
+    return quick ? 'auto' : 'smooth';
   }
 
   function firstInView() {
-    var list = candidates(), H = window.innerHeight, W = window.innerWidth, best = null, bestScore = Infinity;
-    list.forEach(function (c) {
-      if (c.y + c.h < 0 || c.y > H || c.x + c.w < 0 || c.x > W) return;
-      var s = c.y * 3 + c.x;
-      if (s < bestScore) { bestScore = s; best = c.el; }
-    });
-    return best || (list[0] && list[0].el) || null;
+    var list = candidates(), H = window.innerHeight, W = window.innerWidth;
+    return pick(list, function (c) {
+      if (c.y + c.h < 0 || c.y > H || c.x + c.w < 0 || c.x > W) return null;
+      return c.y * 3 + c.x;
+    }) || pick(list, function (c) { return 0; });
   }
 
   function move(dir) {
     if (!current || !current.isConnected) { var f = firstInView(); setCurrent(f); return !!f; }
-    var a = rectOf(current), ax = a.x + a.w / 2, ay = a.y + a.h / 2, best = null, bestScore = Infinity;
-    candidates().forEach(function (c) {
-      if (c.el === current) return;
+    var a = rectOf(current), ax = a.x + a.w / 2, ay = a.y + a.h / 2;
+    var best = pick(candidates(), function (c) {
+      if (c.el === current) return null;
       var cx = c.x + c.w / 2, cy = c.y + c.h / 2, primary, ortho;
-      if (dir === 'right') { if (c.x < a.x + a.w - 1) return; primary = c.x - (a.x + a.w); ortho = Math.abs(cy - ay); }
-      else if (dir === 'left') { if (c.x + c.w > a.x + 1) return; primary = a.x - (c.x + c.w); ortho = Math.abs(cy - ay); }
-      else if (dir === 'down') { if (c.y < a.y + a.h - 1) return; primary = c.y - (a.y + a.h); ortho = Math.abs(cx - ax); }
-      else { if (c.y + c.h > a.y + 1) return; primary = a.y - (c.y + c.h); ortho = Math.abs(cx - ax); }
-      var score = Math.max(primary, 0) + ortho * 2;
-      if (score < bestScore) { bestScore = score; best = c.el; }
+      if (dir === 'right') { if (c.x < a.x + a.w - 1) return null; primary = c.x - (a.x + a.w); ortho = Math.abs(cy - ay); }
+      else if (dir === 'left') { if (c.x + c.w > a.x + 1) return null; primary = a.x - (c.x + c.w); ortho = Math.abs(cy - ay); }
+      else if (dir === 'down') { if (c.y < a.y + a.h - 1) return null; primary = c.y - (a.y + a.h); ortho = Math.abs(cx - ax); }
+      else { if (c.y + c.h > a.y + 1) return null; primary = a.y - (c.y + c.h); ortho = Math.abs(cx - ax); }
+      return Math.max(primary, 0) + ortho * 2;
     });
     if (!best) {
-      if (dir === 'down') { window.scrollBy({ top: window.innerHeight * 0.6, behavior: 'smooth' }); return true; }
-      if (dir === 'up' && window.scrollY > 0) { window.scrollBy({ top: -window.innerHeight * 0.6, behavior: 'smooth' }); return true; }
+      if (dir === 'down') { window.scrollBy({ top: window.innerHeight * 0.6, behavior: scrollBehavior() }); return true; }
+      if (dir === 'up' && window.scrollY > 0) { window.scrollBy({ top: -window.innerHeight * 0.6, behavior: scrollBehavior() }); return true; }
       return false;
     }
     setCurrent(best);

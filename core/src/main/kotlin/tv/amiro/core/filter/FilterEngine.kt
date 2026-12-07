@@ -15,7 +15,10 @@ class FilterEngine private constructor(
     private val byHost: Map<String, List<NetworkRule>>,
     private val byToken: Map<String, List<NetworkRule>>,
     private val fallback: List<NetworkRule>,
-    private val genericCosmetic: List<CosmeticRule>,
+    /** Generic hiding rules keyed by one class (`.x`) or id (`#x`) the page must contain for them to match. */
+    private val genericByToken: Map<String, List<CosmeticRule>>,
+    /** Generic hiding rules with no such key (attribute selectors and the like); these always apply. */
+    private val genericOther: List<CosmeticRule>,
     private val specificCosmetic: Map<String, List<CosmeticRule>>,
     val networkRuleCount: Int,
     val cosmeticRuleCount: Int = 0,
@@ -69,56 +72,126 @@ class FilterEngine private constructor(
         return blocked && !excepted
     }
 
-    /** CSS hiding the cosmetic selectors that apply on [pageHost], in chunks of at most 500 selectors. */
+    /**
+     * CSS that hides the rules for [pageHost] known before the page is inspected: the site-specific rules plus
+     * the few generic rules that are not keyed by a class or id. Generic rules keyed by a class or id come from
+     * [genericSelectorsFor] once the page reports which classes and ids it uses. Chunks of at most 500 selectors.
+     */
     fun cosmeticCss(pageHost: String): String {
         val host = pageHost.lowercase()
         val selectors = LinkedHashSet<String>()
-        genericCosmetic.forEach { if (it.exclude.none { d -> domainMatches(host, d) }) selectors.add(it.selector) }
+        genericOther.forEach { if (it.appliesOn(host)) selectors.add(it.selector) }
         var dot = -1
         while (true) {
-            specificCosmetic[host.substring(dot + 1)]?.forEach {
-                if (it.exclude.none { d -> domainMatches(host, d) }) selectors.add(it.selector)
-            }
+            specificCosmetic[host.substring(dot + 1)]?.forEach { if (it.appliesOn(host)) selectors.add(it.selector) }
             dot = host.indexOf('.', dot + 1)
             if (dot < 0) break
         }
-        if (selectors.isEmpty()) return ""
-        return selectors.chunked(CHUNK).joinToString("\n") { it.joinToString(",") + "{display:none!important}" }
+        return toCss(selectors)
+    }
+
+    /** Generic selectors keyed by any of [tokens] (each `.class` or `#id`, as found on the page) that apply on [pageHost]. */
+    fun genericSelectorsFor(pageHost: String, tokens: Collection<String>): List<String> {
+        if (genericByToken.isEmpty()) return emptyList()
+        val host = pageHost.lowercase()
+        val out = ArrayList<String>()
+        for (t in tokens) genericByToken[t]?.forEach { if (it.appliesOn(host)) out.add(it.selector) }
+        return out
+    }
+
+    /** Every distinct rule, for [FilterSnapshot]. */
+    internal fun networkRules(): List<NetworkRule> = byHost.values.flatten() + byToken.values.flatten() + fallback
+
+    internal fun cosmeticRules(): List<CosmeticRule> {
+        val seen = java.util.IdentityHashMap<CosmeticRule, Unit>()
+        genericByToken.values.forEach { l -> l.forEach { seen[it] = Unit } }
+        genericOther.forEach { seen[it] = Unit }
+        specificCosmetic.values.forEach { l -> l.forEach { seen[it] = Unit } }
+        return seen.keys.toList()
     }
 
     companion object {
         private const val MIN_TOKEN = 3
         private const val CHUNK = 500
 
-        val EMPTY = FilterEngine(emptyMap(), emptyMap(), emptyList(), emptyList(), emptyMap(), 0, 0)
+        val EMPTY = FilterEngine(emptyMap(), emptyMap(), emptyList(), emptyMap(), emptyList(), emptyMap(), 0, 0)
+
+        /** Joins selectors into `display:none` rules of at most [CHUNK] selectors each. */
+        fun toCss(selectors: Collection<String>): String {
+            if (selectors.isEmpty()) return ""
+            return selectors.chunked(CHUNK).joinToString("\n") { it.joinToString(",") + "{display:none!important}" }
+        }
+
+        private fun CosmeticRule.appliesOn(host: String) = exclude.none { d -> domainMatches(host, d) }
 
         private fun isTokenChar(c: Char) = c in 'a'..'z' || c in '0'..'9' || c == '%'
 
         fun build(lists: List<Sequence<String>>): FilterEngine {
+            val network = ArrayList<NetworkRule>()
+            val cosmetic = ArrayList<CosmeticRule>()
+            for (list in lists) for (line in list) {
+                when (val r = runCatching { FilterParser.parse(line) }.getOrNull()) {
+                    is NetworkRule -> network.add(r)
+                    is CosmeticRule -> cosmetic.add(r)
+                }
+            }
+            return fromRules(network, cosmetic)
+        }
+
+        internal fun fromRules(network: List<NetworkRule>, cosmetic: List<CosmeticRule>): FilterEngine {
             val byHost = HashMap<String, MutableList<NetworkRule>>()
             val byToken = HashMap<String, MutableList<NetworkRule>>()
             val fallback = ArrayList<NetworkRule>()
-            val generic = ArrayList<CosmeticRule>()
+            val genericByToken = HashMap<String, MutableList<CosmeticRule>>()
+            val genericOther = ArrayList<CosmeticRule>()
             val specific = HashMap<String, MutableList<CosmeticRule>>()
-            var count = 0
-            var cosmetic = 0
-            for (list in lists) for (line in list) {
-                when (val r = runCatching { FilterParser.parse(line) }.getOrNull()) {
-                    is NetworkRule -> {
-                        count++
-                        val hostKey = hostKeyOf(r)
-                        if (hostKey != null) { byHost.getOrPut(hostKey) { ArrayList(1) }.add(r); continue }
-                        val token = bestToken(r)
-                        if (token != null) byToken.getOrPut(token) { ArrayList(1) }.add(r) else fallback.add(r)
+            for (r in network) {
+                val hostKey = hostKeyOf(r)
+                if (hostKey != null) { byHost.getOrPut(hostKey) { ArrayList(1) }.add(r); continue }
+                val token = bestToken(r)
+                if (token != null) byToken.getOrPut(token) { ArrayList(1) }.add(r) else fallback.add(r)
+            }
+            for (r in cosmetic) {
+                if (r.include.isEmpty()) {
+                    val key = selectorKey(r.selector)
+                    if (key != null) genericByToken.getOrPut(key) { ArrayList(1) }.add(r) else genericOther.add(r)
+                } else r.include.forEach { specific.getOrPut(it) { ArrayList(1) }.add(r) }
+            }
+            return FilterEngine(byHost, byToken, fallback, genericByToken, genericOther, specific, network.size, cosmetic.size)
+        }
+
+        /**
+         * A class (`.x`) or id (`#x`) that any element matching [selector] needs to exist on the page, or null.
+         * Only plain top-level parts count: nothing inside brackets or parentheses, and no selector lists or escapes.
+         */
+        internal fun selectorKey(selector: String): String? {
+            if (selector.contains('\\')) return null
+            var depth = 0
+            var key: String? = null
+            var i = 0
+            while (i < selector.length) {
+                val c = selector[i]
+                when {
+                    c == '"' || c == '\'' -> {
+                        val end = selector.indexOf(c, i + 1)
+                        if (end < 0) return null
+                        i = end + 1
+                        continue
                     }
-                    is CosmeticRule -> {
-                        cosmetic++
-                        if (r.include.isEmpty()) generic.add(r)
-                        else r.include.forEach { specific.getOrPut(it) { ArrayList(1) }.add(r) }
+                    c == '[' || c == '(' -> depth++
+                    c == ']' || c == ')' -> depth--
+                    depth == 0 && c == ',' -> return null
+                    depth == 0 && key == null && (c == '.' || c == '#') -> {
+                        var j = i + 1
+                        while (j < selector.length && (selector[j].isLetterOrDigit() || selector[j] == '-' || selector[j] == '_')) j++
+                        if (j > i + 1) key = selector.substring(i, j)
+                        i = j
+                        continue
                     }
                 }
+                i++
             }
-            return FilterEngine(byHost, byToken, fallback, generic, specific, count, cosmetic)
+            return key
         }
 
         /** The anchored host of a `||host^` or `||host/` rule, if it is a complete host. */

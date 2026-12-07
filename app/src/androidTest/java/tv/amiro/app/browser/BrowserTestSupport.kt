@@ -18,7 +18,7 @@ fun testSite(page: String) = Site("t", "Test", TEST_BASE + page)
 fun stateWith(site: Site): MutableState<AppState> = mutableStateOf(AppState.defaults().copy(sites = listOf(site)))
 
 fun installTestFilters() {
-    val rules = sequenceOf("||ads.amiro-test.invalid^")
+    val rules = sequenceOf("||ads.amiro-test.invalid^", "##.amiro-test-ad", "##.amiro-late-ad")
     FilterProvider.overrideForTest(FilterSet(FilterEngine.build(listOf(rules)), FilterEngine.EMPTY, FilterEngine.EMPTY))
 }
 
