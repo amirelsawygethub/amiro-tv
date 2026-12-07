@@ -1,6 +1,6 @@
 # Amiro TV downloads
 
-`amiro-tv.apk` is the current signed build (1.0.1) for the TCL 43P7K / Google TV.
+`amiro-tv.apk` is the current signed build (1.0.2) for the TCL 43P7K / Google TV.
 
 On the TV, open **Downloader** and enter:
 
