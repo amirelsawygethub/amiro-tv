@@ -28,7 +28,7 @@ You need the TV connected to the internet and the TV remote.
 1. Open **Downloader**. Allow it to access files if asked.
 2. In the address box, type exactly:
 
-   `https://github.com/amirelsawygethub/amiro-tv/releases/latest/download/amiro-tv.apk`
+   `https://github.com/amirelsawygethub/amiro-tv/raw/downloads/amiro-tv.apk`
 
 3. Press **Go**. The download takes under a minute.
 4. When Android asks "Do you want to install this application?", choose **Install**.
