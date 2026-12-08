@@ -26,12 +26,34 @@
     var ua = navigator.userActivation;
     return !v.muted || !!(ua && ua.hasBeenActive);
   }
+  /* Stretch only once the TV is really showing frames. Resizing the video while its decoder is still starting
+     (the 'play' moment) left the TV's video layer black with sound on the first play, until Back resized it again. */
+  function afterFirstFrame(v, cb) {
+    var done = false, timer = 0;
+    function fire() {
+      if (done) return;
+      done = true;
+      v.removeEventListener('timeupdate', onTime, true);
+      v.removeEventListener('pause', cancel, true);
+      clearTimeout(timer);
+      if (!v.paused) setTimeout(function () { if (!v.paused) cb(); }, 400);
+    }
+    function cancel() { done = true; clearTimeout(timer); v.removeEventListener('timeupdate', onTime, true); }
+    function onTime() { if (v.currentTime > 0 && v.readyState >= 3) fire(); }
+    v.addEventListener('timeupdate', onTime, true);
+    v.addEventListener('pause', cancel, true);
+    if (v.requestVideoFrameCallback) { try { v.requestVideoFrameCallback(function () { fire(); }); } catch (x) {} }
+    timer = setTimeout(fire, 8000); // never wait forever on players that report nothing
+  }
   document.addEventListener('play', function (e) {
     if (!(e.target instanceof HTMLMediaElement)) return;
     send({ type: 'started' });
-    if (!userStarted(e.target)) return;
-    if (!isTop) { try { window.top.postMessage({ amiro: 'started' }, '*'); } catch (x) {} }
-    else pseudoFull(e.target);
+    var v = e.target;
+    if (!userStarted(v)) return;
+    afterFirstFrame(v, function () {
+      if (!isTop) { try { window.top.postMessage({ amiro: 'started' }, '*'); } catch (x) {} }
+      else pseudoFull(v);
+    });
   }, true);
   document.addEventListener('timeupdate', function (e) {
     var v = e.target;

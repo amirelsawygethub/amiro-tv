@@ -96,6 +96,27 @@ await test('player fullscreen takes over from Amiro pseudo-fullscreen (no black 
   assert.equal(await page.evaluate(() => !!document.fullscreenElement), true, 'player fullscreen must stay on');
 });
 
+await test('first play: video is stretched only after its first frame, never at the play moment', async () => {
+  await load(`<!doctype html><html><body style="margin:0">
+    <canvas id="c" width="320" height="180"></canvas>
+    <video id="v" style="width:640px;height:360px" onclick="this.play()"></video>
+    <script>
+      const c = document.getElementById('c'), g = c.getContext('2d'); let n = 0;
+      setInterval(() => { g.fillStyle = n++ % 2 ? '#f00' : '#00f'; g.fillRect(0, 0, 320, 180); }, 30);
+      window.stretchedAtPlay = null;
+      const v = document.getElementById('v');
+      v.srcObject = c.captureStream(30);
+      v.addEventListener('play', () => { setTimeout(() => { window.stretchedAtPlay = (v.getAttribute('style') || '').includes('position:fixed'); }, 0); });
+    </script>
+  </body></html>`);
+  await page.click('#v'); // the viewer presses Play (a user gesture)
+  await page.waitForFunction(() => window.stretchedAtPlay !== null);
+  assert.equal(await page.evaluate(() => window.stretchedAtPlay), false, 'stretched while the decoder was still starting');
+  await page.waitForFunction(() => window.__amiro.isFull(), null, { timeout: 5000 });
+  const frames = await page.evaluate(() => document.getElementById('v').getVideoPlaybackQuality().totalVideoFrames);
+  assert.ok(frames > 0, 'stretched before any frame was shown');
+});
+
 await test('a press on a large page stays fast and skips hidden items', async () => {
   const many = Array.from({ length: 3000 }, (_, i) => `<a href="/x${i}" style="display:inline-block;width:80px;height:20px">L${i}</a>`).join('');
   await load(SITE.replace('<div class="row"><a href="/home">Home</a></div>',
