@@ -79,6 +79,7 @@
     var r = el.getBoundingClientRect();
     if (r.width < 200 || r.height < 120) return; // tiny previews and ads stay put
     fullEl = el; fullStyle = el.getAttribute('style');
+    hideRing(); hideCaption();
     el.setAttribute('style', (fullStyle || '') + ';position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;z-index:2147483647!important;background:#000!important;margin:0!important;border:0!important;transform:none!important;');
     send({ type: 'full', on: true });
   }
@@ -140,7 +141,7 @@
 
   /* ---------- link-to-link navigation (top frame only) ---------- */
   var SELECTOR = 'a[href],button,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[onclick],input:not([type="hidden"]),select,textarea,video,iframe,summary,[tabindex]:not([tabindex="-1"]),[class*="play"],[class*="btn"]';
-  var current = null, saved = null;
+  var current = null;
 
   /* Cheap geometric check; the costly style lookup is done later, and only for the few best-scoring
      elements (styleOk), so a press on a page with thousands of links stays quick on a slow TV. */
@@ -241,21 +242,115 @@
     for (var j = 0; j < scored.length; j++) if (ok(scored[j].el)) return scored[j];
     return null;
   }
-  /* Smooth scrolling only for single presses; quick or held presses jump so the page keeps up with the remote. */
-  var lastMove = 0;
-  function scrollBehavior() {
-    var now = Date.now(), quick = now - lastMove < 300;
-    lastMove = now;
-    return quick ? 'auto' : 'smooth';
+  /* ---------- where the remote is: a frame around the chosen item and its name in a caption ----------
+     Drawn in our own layer above the page (a shadow root, so site styles cannot reach it), instead of
+     restyling the site's element: nothing on the page clips it or changes its look, and the frame shows
+     on any background. */
+  var ui = null, ring = null, cap = null, capTimer = 0, ringEl = null, ringRaf = 0, ringTick = 0;
+  var CAPTION_MS = 5000;
+  function ensureUi() {
+    if (ui && ui.isConnected) return true;
+    var parent = document.body || document.documentElement;
+    if (!parent || !parent.attachShadow) return false;
+    ui = document.createElement('amiro-focus');
+    ui.setAttribute('style', 'all:initial!important;position:fixed!important;left:0!important;top:0!important;width:0!important;height:0!important;overflow:visible!important;pointer-events:none!important;z-index:2147483646!important;display:block!important');
+    var root = ui.attachShadow({ mode: 'closed' });
+    root.innerHTML = '<style>' +
+      '.ring{position:fixed;left:0;top:0;display:none;box-sizing:border-box;pointer-events:none;border:4px solid #FFD400;border-radius:10px;' +
+      'box-shadow:0 0 0 3px rgba(0,0,0,.85),0 0 18px 4px rgba(255,212,0,.55),inset 0 0 0 2px rgba(0,0,0,.6)}' +
+      '.cap{position:fixed;left:50%;bottom:4vh;transform:translateX(-50%);display:none;max-width:80vw;box-sizing:border-box;pointer-events:none;' +
+      'padding:.45em 1em;border-radius:12px;background:rgba(10,12,16,.9);color:#fff;border:2px solid #FFD400;' +
+      'font:600 28px/1.3 system-ui,Roboto,Arial,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}' +
+      '</style><div class="ring"></div><div class="cap" dir="auto"></div>';
+    ring = root.querySelector('.ring'); cap = root.querySelector('.cap');
+    parent.appendChild(ui);
+    return true;
+  }
+  function uiScale() { var vv = window.visualViewport; return vv && vv.scale > 0 ? vv.scale : 1; }
+  function hideRing() { ringEl = null; if (ring) ring.style.display = 'none'; }
+  function hideCaption() { if (cap) cap.style.display = 'none'; }
+  function placeRing() {
+    ringRaf = 0;
+    if (!ring || !ringEl) return;
+    if (fullEl || document.fullscreenElement || !ringEl.isConnected) { ring.style.display = 'none'; hideCaption(); return; }
+    var r = ringEl.getBoundingClientRect(), k = 1 / uiScale(), pad = 5 * k;
+    if (r.width === 0 && r.height === 0) { ring.style.display = 'none'; return; }
+    ring.style.borderWidth = (4 * k) + 'px';
+    ring.style.transform = 'translate(' + (r.left - pad) + 'px,' + (r.top - pad) + 'px)';
+    ring.style.width = (r.width + pad * 2) + 'px';
+    ring.style.height = (r.height + pad * 2) + 'px';
+    ring.style.display = 'block';
+  }
+  function ringSoon() { if (ringEl && !ringRaf) ringRaf = requestAnimationFrame(placeRing); }
+  if (isTop) {
+    window.addEventListener('scroll', ringSoon, true); // capture: inner scrolling lists too
+    window.addEventListener('resize', ringSoon);
+    if (window.visualViewport) { visualViewport.addEventListener('scroll', ringSoon); visualViewport.addEventListener('resize', ringSoon); }
+  }
+  function showRing(el) {
+    if (!el || !ensureUi()) { hideRing(); return; }
+    ringEl = el;
+    placeRing();
+    // Sliders and carousels move items without scrolling: follow for a few seconds after each move.
+    clearInterval(ringTick);
+    var n = 0;
+    ringTick = setInterval(function () { if (++n > 12 || !ringEl) clearInterval(ringTick); else ringSoon(); }, 400);
+  }
+  function clean(t) { return (t || '').replace(/\s+/g, ' ').trim(); }
+  /** A short name for an item, as a person would read it on screen. */
+  function labelOf(el) {
+    if (!el) return '';
+    var t = clean(el.getAttribute('aria-label')) || clean(el.getAttribute('title'));
+    var tag = el.tagName;
+    if (!t && (tag === 'INPUT' || tag === 'TEXTAREA')) t = clean(el.value) || clean(el.getAttribute('placeholder')) || 'Text box';
+    if (!t && tag === 'SELECT') t = clean(el.options && el.selectedIndex >= 0 ? el.options[el.selectedIndex].text : '') || 'Choice list';
+    if (!t && tag === 'VIDEO') t = 'Video';
+    if (!t && tag === 'IFRAME') t = 'Video player';
+    if (!t) t = clean(el.innerText !== undefined ? el.innerText : el.textContent);
+    if (!t) { var img = el.querySelector && el.querySelector('img[alt]'); if (img) t = clean(img.getAttribute('alt')); }
+    if (!t && tag === 'IMG') t = clean(el.getAttribute('alt'));
+    if (!t) { var a = el.closest && el.closest('a[href]'); if (a) { try { var u = new URL(a.href); t = clean(decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || u.hostname).replace(/[-_]+/g, ' ')); } catch (e) {} } }
+    if (!t && /play/i.test(el.className && el.className.baseVal === undefined ? el.className : '')) t = 'Play';
+    if (t.length > 90) t = t.slice(0, 88) + '…';
+    return t;
+  }
+  function showCaption(text) {
+    if (!ensureUi()) return;
+    clearTimeout(capTimer);
+    if (!text || fullEl || document.fullscreenElement) { hideCaption(); return; }
+    cap.textContent = text;
+    cap.style.fontSize = (28 / uiScale()) + 'px';
+    cap.style.display = 'block';
+    capTimer = setTimeout(hideCaption, CAPTION_MS);
   }
   function highlight(el) {
-    if (current && saved !== null) { current.style.outline = saved.o; current.style.outlineOffset = saved.oo; current.style.boxShadow = saved.bs; }
-    current = el; saved = null;
-    if (!el) return;
-    saved = { o: el.style.outline, oo: el.style.outlineOffset, bs: el.style.boxShadow };
-    el.style.outline = '3px solid ' + ACCENT; el.style.outlineOffset = '2px'; el.style.boxShadow = '0 0 0 6px rgba(0,180,216,.35)';
+    current = el;
+    if (!el) { hideRing(); hideCaption(); return; }
     var r = el.getBoundingClientRect();
-    if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) el.scrollIntoView({ block: 'center', inline: 'center', behavior: scrollBehavior() });
+    // Instant, not smooth: a smooth scroll made every press wait for the animation on the TV.
+    if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'auto' });
+    showRing(el);
+    showCaption(labelOf(el));
+  }
+  /* Pointer mode: frame and name the clickable item under the pointer (x, y in view pixels). */
+  function clickableAt(el) {
+    for (var a = el, i = 0; a && a !== document.body && a !== document.documentElement && i < 12; a = a.parentElement, i++) {
+      if (a.matches && a.matches(SELECTOR + ',' + EXTRA)) return a;
+      var p = a.parentElement;
+      if (getComputedStyle(a).cursor === 'pointer' && !(p && p !== document.body && getComputedStyle(p).cursor === 'pointer')) return a;
+    }
+    return null;
+  }
+  function hoverAt(x, y) {
+    var z = zoom();
+    var hit = document.elementFromPoint(x / z.s + z.ox, y / z.s + z.oy);
+    var el = hit ? clickableAt(hit) : null;
+    if (el && el.parentElement && el.tagName !== 'INPUT') { var outer = el.parentElement.closest('a[href],button'); if (outer) el = outer; }
+    if (el === ringEl) return !!el;
+    if (!el) { hideRing(); hideCaption(); return false; }
+    showRing(el);
+    showCaption(labelOf(el));
+    return true;
   }
   function firstInView(list) {
     var best = pick(list, function (c) {
@@ -291,7 +386,7 @@
     var y = scrollY, x = scrollX, h = innerHeight * 0.6, w = innerWidth * 0.6;
     if (dir === 'down') scrollBy(0, h); else if (dir === 'up') scrollBy(0, -h); else if (dir === 'right') scrollBy(w, 0); else scrollBy(-w, 0);
     var moved = scrollY !== y || scrollX !== x;
-    if (moved) { current = null; }
+    if (moved) { current = null; hideRing(); }
     return moved;
   }
   /* Page zoom (overview mode on desktop layouts) lives in visualViewport; taps are in view pixels. */
@@ -343,6 +438,8 @@
     move: move,
     clickPoint: clickPoint,
     hrefAt: hrefAt,
+    hoverAt: hoverAt,
+    clearFocus: function () { current = null; hideRing(); hideCaption(); },
     togglePlay: togglePlay,
     seek: seek,
     exitFull: exitFull,
@@ -353,6 +450,9 @@
     debug: {
       candidates: function () { var l = candidates(); return l.filter(function (c) { return l.okStyle(c.el); }).map(function (c) { return c.el; }); },
       current: function () { return current ? current.textContent.trim() : null; },
+      caption: function () { return cap && cap.style.display !== 'none' ? cap.textContent : null; },
+      ring: function () { if (!ring || ring.style.display === 'none') return null; var r = ring.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; },
+      label: labelOf,
       pseudoFull: function (el) { pseudoFull(el); },
     },
   };

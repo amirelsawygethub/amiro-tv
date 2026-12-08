@@ -74,6 +74,51 @@ await test('arrows move along the server row and OK picks that server', async ()
   assert.equal(await page.evaluate(() => window.chosen), '2');
 });
 
+await test('a frame and a caption show where the remote is and name the item', async () => {
+  await load(SITE);
+  await page.evaluate(() => window.__amiro.move('down'));
+  await page.evaluate(() => window.__amiro.move('down'));
+  assert.equal(await page.evaluate(() => window.__amiro.debug.caption()), 'Server 1');
+  const ring = await page.evaluate(() => window.__amiro.debug.ring());
+  const box = await page.evaluate(() => { const r = document.querySelector('.srv').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  assert.ok(ring && ring.x <= box.x && ring.y <= box.y && ring.x + ring.w >= box.x + box.w && ring.y + ring.h >= box.y + box.h,
+    `frame ${JSON.stringify(ring)} does not surround ${JSON.stringify(box)}`);
+  await page.evaluate(() => window.__amiro.move('right'));
+  assert.equal(await page.evaluate(() => window.__amiro.debug.caption()), 'Server 2');
+  const style = await page.evaluate(() => document.querySelectorAll('.srv')[1].getAttribute('style'));
+  assert.equal(style, null, 'site element was restyled: ' + style);
+});
+
+await test('names come from labels, titles and pictures when there is no text', async () => {
+  await load(`<!doctype html><html><body>
+    <button id="a" aria-label="Search"><svg width="20" height="20"></svg></button>
+    <a id="b" href="/movie/the-long-road"><img alt="The Long Road poster" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a>
+    <a id="c" href="https://example.com/series/blue-river-2"><span style="display:inline-block;width:50px;height:50px"></span></a>
+    <input id="d" placeholder="Type a name">
+  </body></html>`);
+  const names = await page.evaluate(() => ['a', 'b', 'c', 'd'].map((id) => window.__amiro.debug.label(document.getElementById(id))));
+  assert.deepEqual(names, ['Search', 'The Long Road poster', 'blue river 2', 'Type a name']);
+});
+
+await test('pointer mode frames and names the item under the pointer', async () => {
+  await load(SITE);
+  const p = await page.evaluate(() => { const r = document.querySelectorAll('.srv')[2].getBoundingClientRect(); return { x: r.left + 5, y: r.top + 5 }; });
+  const dpr = await page.evaluate(() => devicePixelRatio);
+  assert.equal(await page.evaluate(([x, y]) => window.__amiro.hoverAt(x, y), [p.x * dpr, p.y * dpr]), true);
+  assert.equal(await page.evaluate(() => window.__amiro.debug.caption()), 'Server 3');
+  assert.equal(await page.evaluate(() => window.__amiro.hoverAt(1270 * devicePixelRatio, 700 * devicePixelRatio)), false);
+  assert.equal(await page.evaluate(() => window.__amiro.debug.ring()), null);
+});
+
+await test('the frame and caption hide when a video fills the screen', async () => {
+  await load(SITE.replace('</body>', '<div id="player" style="width:640px;height:360px;background:#123"></div></body>'));
+  await page.evaluate(() => window.__amiro.move('down'));
+  assert.ok(await page.evaluate(() => window.__amiro.debug.caption()));
+  await page.evaluate(() => window.__amiro.debug.pseudoFull(document.getElementById('player')));
+  assert.equal(await page.evaluate(() => window.__amiro.debug.ring()), null);
+  assert.equal(await page.evaluate(() => window.__amiro.debug.caption()), null);
+});
+
 await test('finding clickable items stays fast on a large page', async () => {
   const many = Array.from({ length: 3000 }, (_, i) => `<div class="${i % 10 === 0 ? 'srv' : 'x'}">item ${i}</div>`).join('');
   await load(SITE.replace('</body>', many + '</body>'));

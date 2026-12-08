@@ -207,6 +207,8 @@ fun BrowserScreen(
         val (cx, cy) = clampCursor(nx, ny, w, h) ?: return
         cursorX.floatValue = cx
         cursorY.floatValue = cy
+        // Frame and name the item under the pointer, so it is clear what OK will press.
+        wv.js("window.__amiro && __amiro.hoverAt($cx,$cy)")
     }
 
     val interceptor = remember {
@@ -263,7 +265,12 @@ fun BrowserScreen(
                             }
                         }
                         else if (down) {
-                            val step = if (e.repeatCount > 2) 72f else 24f
+                            // Faster than before, and speeding up the longer a key is held.
+                            val step = when {
+                                e.repeatCount > 10 -> 140f
+                                e.repeatCount > 2 -> 90f
+                                else -> 36f
+                            }
                             when (e.keyCode) {
                                 KeyEvent.KEYCODE_DPAD_UP -> moveCursor(0f, -step)
                                 KeyEvent.KEYCODE_DPAD_DOWN -> moveCursor(0f, step)
@@ -366,16 +373,24 @@ fun BrowserScreen(
 
         if (navMode == NavMode.POINTER && !isFullscreen() && !overlayShown() && cursorX.floatValue >= 0) {
             val d = LocalDensity.current
+            // A large yellow dot with dark and white rims stands out on light and dark pages alike.
+            val sizePx = 40f
+            val half = (sizePx / 2).roundToInt()
             Box(
                 Modifier
-                    .offset { IntOffset(cursorX.floatValue.roundToInt() - 12, cursorY.floatValue.roundToInt() - 12) }
-                    .size(with(d) { 24f.toDp() })
-                    .background(AmiroColors.Accent.copy(alpha = 0.85f), CircleShape)
+                    .offset { IntOffset(cursorX.floatValue.roundToInt() - half, cursorY.floatValue.roundToInt() - half) }
+                    .size(with(d) { sizePx.toDp() })
+                    .background(Color.Black.copy(alpha = 0.75f), CircleShape)
+                    .padding(with(d) { 3f.toDp() })
+                    .background(Color.White, CircleShape)
+                    .padding(with(d) { 3f.toDp() })
+                    .background(PointerYellow, CircleShape)
                     .testTag("browser:pointer"),
             )
         }
         LaunchedEffect(navMode) {
-            if (navMode == NavMode.POINTER && cursorX.floatValue < 0) moveCursor(0f, 0f)
+            webView?.js("window.__amiro && __amiro.clearFocus && __amiro.clearFocus()")
+            if (navMode == NavMode.POINTER) moveCursor(0f, 0f)
         }
 
         if (loading && !isFullscreen()) {
@@ -435,6 +450,8 @@ fun BrowserScreen(
         }
     }
 }
+
+private val PointerYellow = Color(0xFFFFD400)
 
 internal class ClickPoint(val x: Float, val y: Float, val href: String?)
 
