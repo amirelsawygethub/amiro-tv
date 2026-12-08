@@ -23,3 +23,11 @@ fun cosmeticCssFor(filters: FilterSet, site: Site, pageHost: String): String = w
     BlockLevel.STRICT -> listOf(filters.standard.cosmeticCss(pageHost), filters.strictExtra.cosmeticCss(pageHost))
         .filter { it.isNotEmpty() }.joinToString("\n")
 }
+
+/** Generic hiding selectors for the classes and ids a page reported ([tokens]), at the site's blocking level. */
+fun genericSelectorsFor(filters: FilterSet, site: Site, pageHost: String, tokens: Collection<String>): List<String> =
+    when (site.blockLevel) {
+        BlockLevel.RELAXED -> emptyList()
+        BlockLevel.STANDARD -> filters.standard.genericSelectorsFor(pageHost, tokens)
+        BlockLevel.STRICT -> filters.standard.genericSelectorsFor(pageHost, tokens) + filters.strictExtra.genericSelectorsFor(pageHost, tokens)
+    }

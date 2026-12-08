@@ -90,18 +90,35 @@ class FilterEngineTest {
         assertTrue(engine("||ads.example^").shouldBlock("https://ads.example", page, SCRIPT))
     }
 
-    @Test fun cosmetic_genericAndSiteSpecific() {
-        val e = engine("##.ad-banner", "cno.to,ok.ru##div[id^=\"pop\"]", "other.com##.only-other", "~cno.to##.not-on-cno")
+    @Test fun cosmetic_baseCssHasSiteRulesAndUnkeyedGenericOnly() {
+        val e = engine("##.ad-banner", "##a[href*=\"ads.\"]", "cno.to,ok.ru##div[id^=\"pop\"]", "other.com##.only-other", "~cno.to##.not-on-cno")
         val css = e.cosmeticCss("www.cno.to")
-        assertTrue(css.contains(".ad-banner"))
         assertTrue(css.contains("div[id^=\"pop\"]"))
+        assertTrue(css.contains("a[href*=\"ads.\"]"))
+        assertFalse(css.contains(".ad-banner")) // keyed generic rules wait for the page's classes
         assertFalse(css.contains(".only-other"))
         assertFalse(css.contains(".not-on-cno"))
         assertTrue(css.contains("{display:none!important}"))
     }
 
+    @Test fun cosmetic_keyedGenericComeFromPageTokens() {
+        val e = engine("##.ad-banner", "##div#sponsor > span", "##.unused")
+        assertEquals(listOf(".ad-banner", "div#sponsor > span"),
+            e.genericSelectorsFor("www.cno.to", listOf(".ad-banner", "#sponsor", ".nothing")))
+    }
+
+    @Test fun selectorKey_findsAPlainClassOrId() {
+        assertEquals(".ad", FilterEngine.selectorKey(".ad"))
+        assertEquals("#top-ad", FilterEngine.selectorKey("div#top-ad > .x"))
+        assertEquals(".b", FilterEngine.selectorKey("a[href=\".x\"] .b"))
+        assertEquals(".c", FilterEngine.selectorKey("div:not(.a) .c"))
+        assertEquals(null, FilterEngine.selectorKey("[id^=\"div-gpt-ad\"]"))
+        assertEquals(null, FilterEngine.selectorKey(".a, .b"))
+        assertEquals(null, FilterEngine.selectorKey(".a\\:b"))
+    }
+
     @Test fun cosmetic_chunksOf500() {
-        val rules = (1..1200).map { "##.a$it" }.toTypedArray()
+        val rules = (1..1200).map { "x.com##.a$it" }.toTypedArray()
         val css = engine(*rules).cosmeticCss("x.com")
         assertEquals(3, Regex("\\{display:none!important\\}").findAll(css).count())
     }
@@ -113,16 +130,15 @@ class FilterEngineTest {
 
     @Test fun cosmeticException_removesGenericSelectorForThatSite() {
         val e = engine("##.ad-box", "##.promo", "cno.to#@#.ad-box")
-        assertFalse(e.cosmeticCss("cno.to").contains(".ad-box"))
-        assertTrue(e.cosmeticCss("cno.to").contains(".promo"))
-        assertTrue(e.cosmeticCss("ok.ru").contains(".ad-box"))
+        val tokens = listOf(".ad-box", ".promo")
+        assertEquals(listOf(".promo"), e.genericSelectorsFor("cno.to", tokens))
+        assertEquals(listOf(".ad-box", ".promo"), e.genericSelectorsFor("ok.ru", tokens))
     }
 
     @Test fun genericHide_disablesGenericCosmeticsForSite() {
         val e = engine("##.ad-box", "cno.to##.site-ad", "@@||cno.to^\$generichide")
-        val css = e.cosmeticCss("www.cno.to")
-        assertFalse(css.contains(".ad-box"))
-        assertTrue(css.contains(".site-ad"))
-        assertTrue(e.cosmeticCss("ok.ru").contains(".ad-box"))
+        assertTrue(e.cosmeticCss("www.cno.to").contains(".site-ad"))
+        assertEquals(emptyList<String>(), e.genericSelectorsFor("www.cno.to", listOf(".ad-box")))
+        assertEquals(listOf(".ad-box"), e.genericSelectorsFor("ok.ru", listOf(".ad-box")))
     }
 }

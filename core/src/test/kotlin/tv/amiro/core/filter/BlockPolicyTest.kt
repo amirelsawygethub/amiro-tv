@@ -1,5 +1,6 @@
 package tv.amiro.core.filter
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,11 +33,15 @@ class BlockPolicyTest {
     }
 
     @Test fun cosmetic_relaxedHasNone_strictHasMore() {
-        val f = FilterSet(e("##.std"), e("##.strict"), e("##.relaxed"))
+        val f = FilterSet(e("cno.to##.std", "##.gstd"), e("cno.to##.strict", "##.gstrict"), e("cno.to##.relaxed"))
         val host = "cno.to"
+        val tokens = listOf(".gstd", ".gstrict")
         assertTrue(cosmeticCssFor(f, site(BlockLevel.STANDARD), host).contains(".std"))
         assertFalse(cosmeticCssFor(f, site(BlockLevel.STANDARD), host).contains(".strict"))
         assertTrue(cosmeticCssFor(f, site(BlockLevel.STRICT), host).contains(".strict"))
         assertFalse(cosmeticCssFor(f, site(BlockLevel.RELAXED), host).contains(".std"))
+        assertEquals(listOf(".gstd"), genericSelectorsFor(f, site(BlockLevel.STANDARD), host, tokens))
+        assertEquals(listOf(".gstd", ".gstrict"), genericSelectorsFor(f, site(BlockLevel.STRICT), host, tokens))
+        assertEquals(emptyList<String>(), genericSelectorsFor(f, site(BlockLevel.RELAXED), host, tokens))
     }
 }

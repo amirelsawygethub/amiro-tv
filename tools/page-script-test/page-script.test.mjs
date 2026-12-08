@@ -96,6 +96,33 @@ await test('player fullscreen takes over from Amiro pseudo-fullscreen (no black 
   assert.equal(await page.evaluate(() => !!document.fullscreenElement), true, 'player fullscreen must stay on');
 });
 
+await test('a press on a large page stays fast and skips hidden items', async () => {
+  const many = Array.from({ length: 3000 }, (_, i) => `<a href="/x${i}" style="display:inline-block;width:80px;height:20px">L${i}</a>`).join('');
+  await load(SITE.replace('<div class="row"><a href="/home">Home</a></div>',
+    '<div class="row"><a href="/hidden" style="visibility:hidden">Hidden</a><a href="/home">Home</a></div>').replace('</body>', many + '</body>'));
+  await page.evaluate(() => window.__amiro.move('down'));
+  assert.equal(await current(), 'Home');
+  const ms = await page.evaluate(() => { const t = performance.now(); for (let i = 0; i < 10; i++) window.__amiro.move(i % 2 ? 'left' : 'right'); return (performance.now() - t) / 10; });
+  console.log(`   move() on ~3000 links: ${ms.toFixed(1)} ms per press`);
+  assert.ok(ms < 60, `too slow: ${ms} ms`);
+});
+
+await test('reports the classes and ids on the page, then new ones as they appear', async () => {
+  await page.goto('about:blank');
+  await page.addInitScript(() => { window.__sent = []; window.amiroBridge = { postMessage: (m) => window.__sent.push(JSON.parse(m)) }; });
+  await page.goto('data:text/html,<div class="ad-box" id="top">x</div><p class="a b">y</p>');
+  await page.addScriptTag({ path: script });
+  await page.waitForFunction(() => window.__sent.some((m) => m.type === 'tokens'));
+  let tokens = await page.evaluate(() => window.__sent.filter((m) => m.type === 'tokens').map((m) => m.t).join(' ').split(' '));
+  for (const want of ['.ad-box', '#top', '.a', '.b']) assert.ok(tokens.includes(want), `missing ${want}: ${tokens}`);
+  await page.evaluate(() => { const d = document.createElement('div'); d.className = 'late-ad'; document.body.appendChild(d); });
+  await page.waitForFunction(() => window.__sent.some((m) => m.type === 'tokens' && m.t.split(' ').includes('.late-ad')));
+  const before = await page.evaluate(() => window.__sent.length);
+  await page.evaluate(() => window.__amiro.resendTokens());
+  tokens = await page.evaluate((n) => window.__sent.slice(n).map((m) => m.t).join(' ').split(' '), before);
+  assert.ok(tokens.includes('.ad-box') && tokens.includes('.late-ad'), 'resend misses tokens: ' + tokens);
+});
+
 await browser.close();
 if (failures) { console.log(`${failures} failed`); process.exit(1); }
 console.log('all passed');
