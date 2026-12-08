@@ -27,5 +27,7 @@
   }
   function scan() { var vs = document.querySelectorAll('video'); for (var i = 0; i < vs.length; i++) hook(vs[i]); }
   scan();
-  new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
+  var scanTimer = 0;
+  function scanSoon() { if (!scanTimer) scanTimer = setTimeout(function () { scanTimer = 0; scan(); }, 250); }
+  new MutationObserver(scanSoon).observe(document.documentElement, { childList: true, subtree: true });
 })();

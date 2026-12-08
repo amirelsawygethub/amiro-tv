@@ -40,6 +40,15 @@ object BrowserTestHook {
 class BrowserController(val context: Context, site: Site, val state: BrowserState) {
     @Volatile var site: Site = site
     @Volatile private var pageUrlForFilters: String = site.url
+    @Volatile private var pageHost: String? = hostOf(site.url)
+
+    /** Generic hiding selectors already added to the current page; guarded by itself. */
+    private val injectedGeneric = HashSet<String>()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Base hiding CSS (site rules plus unkeyed generic rules) for the last host, reused across its pages. */
+    private var baseCssKey: Any? = null
+    private var baseCss: String = ""
 
     private val assetLoader = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
@@ -59,11 +68,11 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
     private fun newWebView(): WebView = createAmiroWebView(context, site.mobileLayout).also {
         it.webViewClient = AmiroWebViewClient()
         it.webChromeClient = AmiroChromeClient()
-        it.addJavascriptInterface(AmiroJsBridge(state), "AmiroBridge")
+        it.addJavascriptInterface(AmiroJsBridge(state, ::onCosmeticTokens), "AmiroBridge")
     }
 
     init {
-        pageScripts = listOf("js/amiro-nav.js", "js/amiro-video.js").mapNotNull { name ->
+        pageScripts = listOf("js/amiro-cosmetic.js", "js/amiro-nav.js", "js/amiro-video.js").mapNotNull { name ->
             runCatching { context.assets.open(name).bufferedReader().use { it.readText() } }.getOrNull()
         }
     }
@@ -73,9 +82,30 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
         view.evaluateJavascript("window.__amiro && window.__amiro.ready()") { state.navReady.value = it == "true" }
     }
 
-    /** Moves the page focus ring; [onResult] gets false when nothing lies in that direction. */
-    fun move(dir: String, onResult: (Boolean) -> Unit = {}) {
-        webView.evaluateJavascript("window.__amiro ? window.__amiro.move('$dir') : false") { onResult(it == "true") }
+    private var moveInFlight = false
+    private var moveStartedAt = 0L
+    private val queuedMoves = ArrayDeque<Pair<String, (Boolean) -> Unit>>()
+
+    /**
+     * Moves the page focus ring; [onResult] gets false when nothing lies in that direction. Moves run one at a
+     * time: up to two separate presses wait their turn, and auto-repeats from a held key ([repeat]) are dropped
+     * while a move is still running, so holding a key never builds a backlog.
+     */
+    fun move(dir: String, repeat: Boolean = false, onResult: (Boolean) -> Unit = {}) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (moveInFlight && now - moveStartedAt < MOVE_TIMEOUT_MS) {
+            if (repeat) return
+            if (queuedMoves.size >= MAX_QUEUED_MOVES) queuedMoves.removeLast()
+            queuedMoves.addLast(dir to onResult)
+            return
+        }
+        moveInFlight = true
+        moveStartedAt = now
+        webView.evaluateJavascript("window.__amiro ? window.__amiro.move('$dir') : false") { result ->
+            moveInFlight = false
+            onResult(result == "true")
+            queuedMoves.removeFirstOrNull()?.let { (d, cb) -> move(d, false, cb) }
+        }
     }
 
     /** Clicks the focused element with a real tap so the page sees genuine user input. */
@@ -170,23 +200,51 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
         val url = webView.url ?: site.url
         runCatching { webView.destroy() }
         webView = newWebView()
+        moveInFlight = false
+        queuedMoves.clear()
         state.webViewGeneration.update { it + 1 }
         load(url)
     }
 
+    private fun cosmeticEngines(filters: tv.amiro.core.filter.FilterSet) = when (site.blockLevel) {
+        BlockLevel.RELAXED -> emptyList()
+        BlockLevel.STANDARD -> listOf(filters.standard)
+        BlockLevel.STRICT -> listOf(filters.standard, filters.strictExtra)
+    }
+
+    /**
+     * Adds the page's base hiding CSS once. Generic rules keyed by a class or id arrive later through
+     * [onCosmeticTokens], so a page never carries thousands of unused selectors.
+     */
     private fun injectCosmetics(view: WebView) {
         val filters = FilterProvider.filters.value ?: return
         val host = hostOf(view.url ?: return) ?: return
-        val css = when (site.blockLevel) {
-            BlockLevel.RELAXED -> ""
-            BlockLevel.STANDARD -> filters.standard.cosmeticCss(host)
-            BlockLevel.STRICT -> filters.standard.cosmeticCss(host) + "\n" + filters.strictExtra.cosmeticCss(host)
+        pageHost = host
+        val engines = cosmeticEngines(filters)
+        val key = listOf(host, site.blockLevel) + engines
+        if (key != baseCssKey) {
+            baseCss = engines.joinToString("\n") { it.cosmeticCss(host) }.trim()
+            baseCssKey = key
         }
-        if (css.isBlank()) return
-        val js = "(function(){var s=document.getElementById('__amiro_css');if(!s){s=document.createElement('style');" +
-            "s.id='__amiro_css';(document.head||document.documentElement).appendChild(s);}s.textContent=" +
-            JSONObject.quote(css) + ";})();"
+        if (baseCss.isBlank()) return
+        val js = "(function(){if(document.getElementById('__amiro_css'))return;var s=document.createElement('style');" +
+            "s.id='__amiro_css';s.textContent=" + JSONObject.quote(baseCss) + ";(document.head||document.documentElement).appendChild(s);})();"
         view.evaluateJavascript(js, null)
+    }
+
+    /** Called on a WebView background thread with class and id tokens the page reported. */
+    private fun onCosmeticTokens(host: String, tokens: List<String>) {
+        val filters = FilterProvider.filters.value ?: return
+        val current = pageHost ?: return
+        if (!host.equals(current, ignoreCase = true)) return
+        val fresh = synchronized(injectedGeneric) {
+            cosmeticEngines(filters).flatMap { it.genericSelectorsFor(current, tokens) }.filter { injectedGeneric.add(it) }
+        }
+        if (fresh.isEmpty()) return
+        val css = tv.amiro.core.filter.FilterEngine.toCss(fresh)
+        val js = "(function(){var s=document.createElement('style');s.className='__amiro_cssg';s.textContent=" +
+            JSONObject.quote(css) + ";(document.head||document.documentElement).appendChild(s);})();"
+        main.post { if (pageHost == current) webView.evaluateJavascript(js, null) }
     }
 
     private inner class AmiroWebViewClient : WebViewClient() {
@@ -221,6 +279,8 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             pageUrlForFilters = url
+            pageHost = hostOf(url)
+            synchronized(injectedGeneric) { injectedGeneric.clear() }
             state.navReady.value = false
             state.metaTitle.value = null
             state.playedSeconds.value = 0
@@ -230,6 +290,8 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
         }
 
         override fun onPageCommitVisible(view: WebView, url: String) {
+            // The old document can no longer report classes, so start the new page's generic set from scratch.
+            synchronized(injectedGeneric) { injectedGeneric.clear() }
             injectCosmetics(view)
             runPageScripts(view)
             onPageCommitted?.invoke()
@@ -298,6 +360,8 @@ class BrowserController(val context: Context, site: Site, val state: BrowserStat
 
     companion object {
         const val ASSET_HOST = "appassets.androidplatform.net"
+        private const val MOVE_TIMEOUT_MS = 1_000L
+        private const val MAX_QUEUED_MOVES = 2
 
         fun describe(code: Int, host: String?): String {
             val h = host ?: "the site"

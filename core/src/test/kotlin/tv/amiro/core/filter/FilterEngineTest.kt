@@ -82,18 +82,36 @@ class FilterEngineTest {
         assertFalse(e.shouldBlock("https://a.com/x", page, ResourceType.SCRIPT))
     }
 
-    @Test fun cosmetic_genericAndSpecific() {
-        val e = engine("##.ad-banner", "cno.to##.cno-ad", "other.com##.other-ad", "~cno.to##.not-on-cno")
+    @Test fun cosmetic_baseCssHasSpecificAndUnkeyedGenericOnly() {
+        val e = engine("##.ad-banner", "##a[href*=\"ads.\"]", "cno.to##.cno-ad", "other.com##.other-ad", "~cno.to##[data-ad]")
         val css = e.cosmeticCss("www.cno.to")
-        assertTrue(css.contains(".ad-banner"))
         assertTrue(css.contains(".cno-ad"))
+        assertTrue(css.contains("a[href*=\"ads.\"]"))
+        assertFalse(css.contains(".ad-banner")) // keyed generic rules wait for the page's classes
         assertFalse(css.contains(".other-ad"))
-        assertFalse(css.contains(".not-on-cno"))
+        assertFalse(css.contains("[data-ad]"))
         assertTrue(css.contains("{display:none!important}"))
     }
 
+    @Test fun cosmetic_keyedGenericComeFromPageTokens() {
+        val e = engine("##.ad-banner", "##div#sponsor > span", "~cno.to##.not-on-cno", "##.unused")
+        assertEquals(listOf(".ad-banner", "div#sponsor > span"),
+            e.genericSelectorsFor("www.cno.to", listOf(".ad-banner", "#sponsor", ".not-on-cno", ".nothing")))
+        assertEquals(listOf(".not-on-cno"), e.genericSelectorsFor("x.com", listOf(".not-on-cno")))
+    }
+
+    @Test fun selectorKey_findsAPlainClassOrId() {
+        assertEquals(".ad", FilterEngine.selectorKey(".ad"))
+        assertEquals("#top-ad", FilterEngine.selectorKey("div#top-ad > .x"))
+        assertEquals(".b", FilterEngine.selectorKey("a[href=\".x\"] .b"))
+        assertEquals(".c", FilterEngine.selectorKey("div:not(.a) .c"))
+        assertEquals(null, FilterEngine.selectorKey("[id^=\"div-gpt-ad\"]"))
+        assertEquals(null, FilterEngine.selectorKey(".a, .b"))
+        assertEquals(null, FilterEngine.selectorKey(".a\\:b"))
+    }
+
     @Test fun cosmetic_chunksOf500() {
-        val e = FilterEngine.build(listOf((1..1200).map { "##.ad$it" }.asSequence()))
+        val e = FilterEngine.build(listOf((1..1200).map { "x.com##.ad$it" }.asSequence()))
         assertEquals(3, e.cosmeticCss("x.com").split("{display:none!important}").count { it.isNotBlank() })
     }
 
